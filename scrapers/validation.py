@@ -27,6 +27,7 @@ from utils.normalize import (
     title_category_override,
 )
 from utils.images import hd_image_url
+from utils.descriptions import clean_description, clean_short_desc
 from utils.titles import (
     EDITORIAL_SOURCES,
     clean_display_title,
@@ -34,6 +35,7 @@ from utils.titles import (
     is_editorial_article,
     strip_date_affixes,
     title_flags,
+    venue_display_name,
 )
 
 PUBLISH_THRESHOLD = 50
@@ -160,7 +162,7 @@ def _clean_title(ev: "EventIn") -> bool:
     - mostly upper-case titles → smart title case (acronyms kept)
     - then (lot D) utils.titles.clean_display_title: Ticketmaster « Prestation X » → « X »,
       sortiraparis « X en concert à … » → « X », redundant venue suffix « Peet - l'Olympia »
-      → « Peet ». Applied AFTER the title case, so « KALIKA - L'Olympia » stays « KALIKA »."""
+      → « Peet », « X au <lieu> en décembre 2026 » → « X ». Applied AFTER the title case, so « KALIKA - L'Olympia » stays « KALIKA »."""
     title, cancelled, sold_out = title_flags(ev.title)
     title = strip_date_affixes(title)
     title = smart_title_case_safe(title) or title
@@ -229,7 +231,11 @@ def validate(
     sold_out = _clean_title(ev)
     _local_midnight_unknown(ev)
     if ev.venue_name:
-        ev.venue_name = smart_title_case_safe(ev.venue_name)
+        ev.venue_name = smart_title_case_safe(venue_display_name(ev.venue_name))
+    if ev.description or ev.short_desc:
+        described = clean_description(ev.description)  # licences, « Achat limité à … »
+        ev.short_desc = clean_short_desc(ev.short_desc, ev.description, described)
+        ev.description = described
 
     title = (ev.title or "").strip()
     if not title:

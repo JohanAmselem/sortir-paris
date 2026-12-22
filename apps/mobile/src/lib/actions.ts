@@ -6,7 +6,10 @@ import { Linking, Platform, Share } from 'react-native'
 import * as WebBrowser from 'expo-web-browser'
 import * as CalendarLegacy from 'expo-calendar/legacy'
 import { colors } from '@/theme'
+import type { CalendarResponse } from '@/shared'
+import { api, ApiError, errorMessage } from './api'
 import { track } from './analytics'
+import { showToast } from './toast'
 
 export async function openBooking(url: string, source?: string) {
   let domain: string | null = null
@@ -73,4 +76,37 @@ export function openDirections(input: { lat: number | null; lng: number | null; 
 export async function shareLink(title: string, url: string) {
   track('share')
   await Share.share(Platform.OS === 'ios' ? { message: title, url } : { message: `${title}\n${url}` }).catch(() => {})
+}
+
+/** Message prêt (il contient déjà l'adresse) : la feuille de partage du téléphone. */
+export async function shareInvite(message: string) {
+  track('invite_share')
+  await Share.share({ message }).catch(() => {})
+}
+
+/**
+ * « Mes sorties » dans l'agenda du téléphone, tenu à jour tout seul : abonnement
+ * webcal sur iPhone, page d'ajout de Google Agenda sur Android.
+ */
+export async function subscribeCalendar() {
+  try {
+    const feed = await api<CalendarResponse>('/api/v2/calendar')
+    track('calendar_feed')
+    if (Platform.OS === 'ios') await Linking.openURL(feed.webcalUrl)
+    else await openWeb(feed.googleUrl)
+  } catch (err) {
+    showToast(err instanceof ApiError ? err.message : 'Impossible d’ouvrir ton agenda.')
+  }
+}
+
+/** Nouvelle adresse d'agenda : l'ancienne cesse de marcher partout. */
+export async function resetCalendar(): Promise<boolean> {
+  try {
+    await api<CalendarResponse>('/api/v2/calendar', { method: 'DELETE' })
+    showToast('Ancienne adresse coupée. Ajoute de nouveau tes sorties à ton agenda.', 5000)
+    return true
+  } catch (err) {
+    showToast(errorMessage(err))
+    return false
+  }
 }

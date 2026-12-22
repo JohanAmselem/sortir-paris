@@ -16,6 +16,8 @@ import { colors, fonts, GUTTER, radius } from '@/theme'
 const REASONS: Record<string, string> = {
   alertes: 'Connecte-toi pour suivre cet artiste : on te prévient de ses dates à Paris.',
   jyvais: 'Connecte-toi pour dire « J’y vais » et recevoir un rappel la veille.',
+  inviter: 'Connecte-toi pour inviter tes amis et voir qui vient. Eux n’ont besoin de rien installer.',
+  lettre: 'Connecte-toi pour recevoir chaque semaine les sorties qui te ressemblent, par e-mail.',
   suivre: 'Connecte-toi pour suivre ce lieu et voir ses nouvelles dates.',
 }
 

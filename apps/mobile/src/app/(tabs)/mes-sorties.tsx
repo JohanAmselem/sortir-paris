@@ -7,14 +7,15 @@
 import { useMemo, useState } from 'react'
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { router } from 'expo-router'
-import { Bell, ChevronRight, Mail, Settings, UserRound } from 'lucide-react-native'
-import { formatMonthLong, parisISODate, type CardEvent } from '@/shared'
+import { Bell, CalendarPlus, ChevronRight, Mail, Settings, Share2, UserRound } from 'lucide-react-native'
+import { formatMonthLong, formatWhen, parisISODate, type CardEvent, type InviteReply, type InvitesResponse } from '@/shared'
 import { useAuth } from '@/lib/auth'
-import { useMe } from '@/lib/queries'
+import { useInvites, useMe, useNewServer } from '@/lib/queries'
+import { shareInvite, subscribeCalendar } from '@/lib/actions'
 import { useLocalState } from '@/lib/local-store'
 import { errorMessage } from '@/lib/api'
 import { CONTACT_EMAIL } from '@/lib/config'
-import { EventCard } from '@/components/EventCard'
+import { EventCard, openEvent } from '@/components/EventCard'
 import { Button, Chip, EmptyState, IconButton, Notice, Segmented, T } from '@/components/ui'
 import { colors, fonts, GUTTER, radius } from '@/theme'
 import { StatusBarBackdrop } from '@/components/StatusBarBackdrop'
@@ -60,9 +61,45 @@ function Row({ icon, label, hint, onPress }: { icon: React.ReactNode; label: str
   )
 }
 
+const ANSWERS: Array<{ key: InviteReply['answer']; one: string; many: string }> = [
+  { key: 'yes', one: 'vient', many: 'viennent' },
+  { key: 'maybe', one: 'hésite', many: 'hésitent' },
+  { key: 'no', one: 'ne peut pas', many: 'ne peuvent pas' },
+]
+
+/** « Léa et Tom viennent · Max hésite » */
+export function repliesSummary(replies: InviteReply[]): string {
+  const bits = ANSWERS.flatMap(({ key, one, many }) => {
+    const names = replies.filter((r) => r.answer === key).map((r) => r.name)
+    if (!names.length) return []
+    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} et ${names.at(-1)}`
+    return [`${list} ${names.length === 1 ? one : many}`]
+  })
+  return bits.join(' · ') || 'Pas encore de réponse'
+}
+
+function InviteRow({ invite }: { invite: InvitesResponse['invites'][number] }) {
+  return (
+    <View style={styles.inviteRow}>
+      <Pressable accessibilityRole="button" onPress={() => openEvent(invite.event, 'invitation')} style={({ pressed }) => [{ flex: 1, minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.7 : 1 }]}>
+        <Text style={styles.rowLabel} numberOfLines={1}>
+          {invite.event.title}
+        </Text>
+        <T v="small">{formatWhen(invite.event)}</T>
+        <Text style={styles.replies}>{repliesSummary(invite.replies)}</Text>
+      </Pressable>
+      <IconButton label={`Renvoyer l’invitation pour ${invite.event.title}`} onPress={() => void shareInvite(invite.message)}>
+        <Share2 size={18} color={colors.text2} />
+      </IconButton>
+    </View>
+  )
+}
+
 export default function MesSorties() {
   const { session } = useAuth()
   const me = useMe()
+  const invites = useInvites()
+  const newServer = useNewServer()
   const localSaves = useLocalState((s) => s.saves)
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming')
   const [now] = useState(() => Date.now())
@@ -90,7 +127,7 @@ export default function MesSorties() {
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: 40 }}
-        refreshControl={session ? <RefreshControl tintColor={colors.muted} refreshing={me.isRefetching} onRefresh={() => void me.refetch()} /> : undefined}>
+        refreshControl={session ? <RefreshControl tintColor={colors.muted} refreshing={me.isRefetching} onRefresh={() => { void me.refetch(); void invites.refetch() }} /> : undefined}>
         <View style={styles.top}>
           <T v="title1" accessibilityRole="header">
             Mes sorties
@@ -134,6 +171,22 @@ export default function MesSorties() {
             action={tab === 'upcoming' ? <Button label="Voir ce soir" compact kind="secondary" onPress={() => router.navigate('/')} /> : undefined}
           />
         )}
+
+        {tab === 'upcoming' && invites.data?.invites.length ? (
+          <View style={{ marginTop: 32 }}>
+            <View style={styles.sectionHead}>
+              <T v="title2">On y va ?</T>
+            </View>
+            <T v="small" style={{ paddingHorizontal: GUTTER, marginTop: 2 }}>
+              Les réponses de tes amis
+            </T>
+            <View style={[styles.list, { marginTop: 12 }]}>
+              {invites.data.invites.map((i) => (
+                <InviteRow key={i.token} invite={i} />
+              ))}
+            </View>
+          </View>
+        ) : null}
 
         <View style={{ marginTop: 32 }}>
           <View style={styles.sectionHead}>
@@ -184,6 +237,9 @@ export default function MesSorties() {
         ) : null}
 
         <View style={styles.list}>
+          {session && newServer ? (
+            <Row icon={<CalendarPlus size={20} color={colors.accent} />} label="Mettre mes sorties dans mon agenda" hint="Elles s’y ajoutent et se mettent à jour toutes seules" onPress={() => void subscribeCalendar()} />
+          ) : null}
           <Row icon={<Settings size={20} color={colors.accent} />} label="Compte et réglages" hint={session ? 'Notifications, confidentialité, compte' : 'Confidentialité, à propos'} onPress={() => router.push('/reglages')} />
           <Row icon={<Mail size={20} color={colors.accent} />} label="Nous écrire" hint={CONTACT_EMAIL} onPress={() => Linking.openURL(`mailto:${CONTACT_EMAIL}`)} />
         </View>
@@ -204,6 +260,8 @@ const styles = StyleSheet.create({
   loginTitle: { fontFamily: fonts.bold, fontSize: 16, color: colors.text, marginBottom: 2 },
   list: { marginHorizontal: GUTTER, marginTop: 28, borderRadius: radius.xl, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, minHeight: 60, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  inviteRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  replies: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 20, color: colors.accent, marginTop: 2 },
   rowLabel: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text },
   rowHint: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted, marginTop: 1 },
 })

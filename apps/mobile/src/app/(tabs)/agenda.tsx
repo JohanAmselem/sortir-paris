@@ -1,10 +1,12 @@
 /**
- * Onglet « Agenda » : la réponse aux dates lointaines (décision du 23/11/2026).
+ * Onglet « Agenda » : la réponse aux dates lointaines (décision du 23/11/2026),
+ * simplifié le 22/12/2026 pour voir des sorties dès le milieu de l'écran.
  *   - une seule recherche, qui comprend « samedi », « en mars », « 14 février » ;
- *   - les mois jusqu'en 2028 avec leur nombre de sorties, puis les jours du mois ;
- *   - 3 filtres visibles (catégorie, prix, quartier) et « près de moi » ;
- *   - artistes et lieux quand on a tapé un nom ;
- *   - la liste groupée par jour, année écrite, sans limite de pages (curseur).
+ *   - une seule ligne : Quand (mois et jours, avec leur nombre) · Quoi · Filtres ;
+ *   - la liste commence par ce qui vient ; ce qui est déjà à l'affiche est replié ;
+ *   - le cinéma à part (ses séances noieraient le reste), à un geste ;
+ *   - les artistes après les sorties, sauf si on a tapé exactement leur nom ;
+ *   - groupée par jour, année écrite, sans limite de pages (curseur).
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -12,8 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useQuery } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
-import { ChevronDown, LocateFixed, Search, X } from 'lucide-react-native'
-import { ARRONDISSEMENTS, CATEGORIES, formatLongDay, parisISODate, type AgendaResponse, type CardEvent } from '@/shared'
+import { ChevronDown, Clapperboard, LocateFixed, Search, SlidersHorizontal, X } from 'lucide-react-native'
+import { ARRONDISSEMENTS, CATEGORIES, CATEGORY_BY_SLUG, formatLongDay, formatMonthLong, formatShortDay, isLongRun, parisISODate, type AgendaResponse, type CardEvent } from '@/shared'
 import { api, errorMessage } from '@/lib/api'
 import { useAgenda } from '@/lib/queries'
 import { locate, locateMessage, type Coords } from '@/lib/location'
@@ -22,7 +24,7 @@ import { track } from '@/lib/analytics'
 import { EventCard } from '@/components/EventCard'
 import { ArtistFollowButton } from '@/components/event/ArtistFollow'
 import { Button, Chip, EmptyState, ErrorState, RowSkeleton, T } from '@/components/ui'
-import { colors, fonts, GUTTER, radius, type } from '@/theme'
+import { colors, fonts, GUTTER, HIT, radius, type } from '@/theme'
 
 // ── État des filtres ⇄ paramètres d'URL (même schéma que le site) ─────────
 
@@ -34,13 +36,15 @@ interface Filters {
   arr: string[]
   zone: 'paris' | 'banlieue' | null
   near: Coords | null
+  /** « En famille » (tuile de l'accueil, ou filtre). */
+  family: boolean
   /** Texte cherché tel quel (sans lire de date dedans). */
   raw: boolean
   /** Liste « déjà à l'affiche » (expos, saisons) au lieu de la liste par date. */
   affiche: boolean
 }
 
-const EMPTY: Filters = { q: '', when: null, cats: [], price: null, arr: [], zone: null, near: null, raw: false, affiche: false }
+const EMPTY: Filters = { q: '', when: null, cats: [], price: null, arr: [], zone: null, near: null, family: false, raw: false, affiche: false }
 
 function fromParams(p: string | undefined): Filters {
   const sp = new URLSearchParams(p ?? '')
@@ -53,15 +57,19 @@ function fromParams(p: string | undefined): Filters {
     price: sp.get('free') === '1' ? 'free' : sp.get('max') === '20' ? '20' : sp.get('max') === '50' ? '50' : null,
     arr: csv('arr'),
     zone: sp.get('zone') === 'paris' || sp.get('zone') === 'banlieue' ? (sp.get('zone') as 'paris' | 'banlieue') : null,
+    family: csv('mood').includes('en-famille'),
     affiche: sp.get('affiche') === '1',
   }
 }
 
-function toParams(f: Filters, opts: { withWhen?: boolean } = {}): string {
+/** `noCinema` : sans texte ni catégorie, les séances de cinéma sont rangées à part. */
+function toParams(f: Filters, opts: { noCinema: boolean }): string {
   const sp = new URLSearchParams()
   if (f.q.trim()) sp.set('q', f.q.trim())
-  if (opts.withWhen !== false && f.when) sp.set('when', f.when)
+  if (f.when) sp.set('when', f.when)
   if (f.cats.length) sp.set('cat', f.cats.join(','))
+  else if (opts.noCinema) sp.set('xcat', 'cinema')
+  if (f.family) sp.set('mood', 'en-famille')
   if (f.price === 'free') sp.set('free', '1')
   else if (f.price) sp.set('max', f.price)
   if (f.arr.length) sp.set('arr', f.arr.join(','))
@@ -71,7 +79,7 @@ function toParams(f: Filters, opts: { withWhen?: boolean } = {}): string {
     sp.set('lng', f.near.lng.toFixed(4))
   }
   if (f.raw) sp.set('raw', '1')
-  if (f.affiche && opts.withWhen !== false) sp.set('affiche', '1')
+  if (f.affiche) sp.set('affiche', '1')
   return sp.toString()
 }
 
@@ -112,11 +120,38 @@ export function groupByDay(events: CardEvent[], dayCounts: Map<string, number>, 
 const PRICE_LABEL: Record<NonNullable<Filters['price']>, string> = { free: 'Gratuit', '20': 'Moins de 20 €', '50': 'Moins de 50 €' }
 const DAY_LETTERS = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam']
 
-type Sheet = 'cat' | 'price' | 'place' | null
+const QUICK: Array<{ key: string; label: string }> = [
+  { key: 'tonight', label: 'Ce soir' },
+  { key: 'tomorrow', label: 'Demain' },
+  { key: 'weekend', label: 'Ce week-end' },
+  { key: 'week', label: 'Cette semaine' },
+]
+
+/** Libellé court d'une date choisie : « Ce soir », « Mars 2027 », « 14 févr. ». */
+function whenLabel(when: string): string | null {
+  const quick = QUICK.find((x) => x.key === when)
+  if (quick) return quick.label
+  if (/^\d{4}-\d{2}$/.test(when)) {
+    const m = formatMonthLong(when)
+    return m.charAt(0).toUpperCase() + m.slice(1)
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(when)) return formatShortDay(new Date(`${when}T12:00:00Z`))
+  return null
+}
+
+const plain = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+
+type Sheet = 'when' | 'cat' | 'filters' | null
 
 export default function Agenda() {
   const insets = useSafeAreaInsets()
-  const params = useLocalSearchParams<{ p?: string; focus?: string; q?: string }>()
+  const params = useLocalSearchParams<{ p?: string; focus?: string; q?: string; t?: string }>()
   const [f, setF] = useState<Filters>(() => fromParams(params.p))
   const [text, setText] = useState(f.q)
   const [sheet, setSheet] = useState<Sheet>(null)
@@ -126,7 +161,7 @@ export default function Agenda() {
 
   // Arrivée depuis l'accueil (« Par envie », « Tout voir », recherche) : les
   // filtres repartent de ce qui est demandé (état ajusté pendant le rendu).
-  const routeKey = `${params.p ?? ''}|${params.q ?? ''}`
+  const routeKey = `${params.p ?? ''}|${params.q ?? ''}|${params.t ?? ''}`
   const [seenRoute, setSeenRoute] = useState(routeKey)
   if (routeKey !== seenRoute) {
     setSeenRoute(routeKey)
@@ -136,8 +171,10 @@ export default function Agenda() {
     setText(next.q)
   }
   useEffect(() => {
-    if (params.focus === '1') setTimeout(() => input.current?.focus(), 250)
-  }, [params.focus])
+    if (params.focus !== '1') return
+    const timer = setTimeout(() => input.current?.focus(), 250)
+    return () => clearTimeout(timer)
+  }, [params.focus, params.t])
 
   // La saisie part 350 ms après la dernière touche.
   useEffect(() => {
@@ -146,7 +183,8 @@ export default function Agenda() {
     return () => clearTimeout(t)
   }, [text, f.q])
 
-  const listParams = toParams(f)
+  const noCinema = !f.q.trim() && !f.cats.length
+  const listParams = toParams(f, { noCinema })
   const list = useAgenda(listParams)
   const first = list.data?.pages[0] as AgendaResponse | undefined
   const understood = first?.understood
@@ -157,9 +195,9 @@ export default function Agenda() {
   // Mois (toujours) et jours du mois choisi : mêmes filtres, sans la date.
   const month = monthOf(f.when) ?? monthOf(dateFromText)
   const counts = useQuery({
-    queryKey: ['agenda-counts', toParams({ ...f, q: textQ, when: null, affiche: false }), month],
+    queryKey: ['agenda-counts', toParams({ ...f, q: textQ, when: null, affiche: false }, { noCinema }), month],
     queryFn: () => {
-      const sp = new URLSearchParams(toParams({ ...f, q: textQ, when: month, affiche: false }))
+      const sp = new URLSearchParams(toParams({ ...f, q: textQ, when: month, affiche: false }, { noCinema }))
       sp.set('limit', '1')
       return api<AgendaResponse>(`/api/v2/agenda?${sp.toString()}`, { timeoutMs: 20_000 })
     },
@@ -170,14 +208,18 @@ export default function Agenda() {
   const dayCounts = useMemo(() => new Map(days.map((d) => [d.key, d.n])), [days])
 
   const events = useMemo(() => (list.data?.pages ?? []).flatMap((p) => p.events), [list.data])
+  const ongoing = first?.ongoing ?? []
+  const hasOngoing = ongoing.length > 0
   // Près de moi : triées par distance, donc une seule section.
   const sections = useMemo(() => {
     if (!events.length) return []
     if (f.affiche) return [{ key: 'affiche', title: 'Déjà à l’affiche, ce qui ferme bientôt d’abord', count: null, data: events }]
     if (f.near) return [{ key: 'near', title: 'Autour de toi', count: null, data: events }]
-    return groupByDay(events, dayCounts)
-  }, [events, dayCounts, f.near, f.affiche])
-  const ongoing = first?.ongoing ?? []
+    // Les expos et saisons déjà commencées sont dans « En cours » : pas une 2e fois dans la liste.
+    const now = new Date()
+    const rest = hasOngoing ? events.filter((e) => !(isLongRun(e) && new Date(e.startDate) < now)) : events
+    return groupByDay(rest, dayCounts, now)
+  }, [events, dayCounts, f.near, f.affiche, hasOngoing])
 
   const setWhen = (when: string | null) => {
     track('agenda_when', { kind: when ? (when.length === 7 ? 'month' : 'day') : 'all' })
@@ -191,22 +233,59 @@ export default function Agenda() {
     setLocating(true)
     const r = await locate()
     setLocating(false)
-    if (r.ok) setF((x) => ({ ...x, near: r.coords }))
-    else showToast(locateMessage(r.reason))
+    if (r.ok) return setF((x) => ({ ...x, near: r.coords }))
+    // Le message s'affiche derrière la feuille : on la ferme pour qu'il se lise.
+    setSheet(null)
+    showToast(locateMessage(r.reason))
   }
-  const active = f.cats.length + (f.price ? 1 : 0) + f.arr.length + (f.zone ? 1 : 0) + (f.near ? 1 : 0)
+  const filterCount = (f.price ? 1 : 0) + (f.arr.length || f.zone ? 1 : 0) + (f.near ? 1 : 0) + (f.family ? 1 : 0)
+  const active = filterCount > 0 || f.cats.length > 0 || !!f.when
+  const clearAll = () => {
+    setText('')
+    setF(EMPTY)
+  }
   const fromText = dateFromText && understood?.whenLabel ? understood.whenLabel : null
+
+  const whenText = f.when ? (whenLabel(f.when) ?? understood?.whenLabel ?? 'Dates') : fromText
+  const catText = f.cats.length === 1 ? CATEGORY_BY_SLUG[f.cats[0]]?.plural : f.cats.length ? `${f.cats.length} envies` : null
+
+  // Artistes et lieux : en tête seulement si on a tapé exactement leur nom.
+  const typed = plain(textQ)
+  const artists = first?.artists?.slice(0, 3) ?? []
+  const venues = first?.venues ?? []
+  const namesFirst = !!typed && (artists.some((a) => plain(a.name) === typed) || venues.some((v) => plain(v.name) === typed))
+  const names =
+    artists.length || venues.length ? (
+      <View style={{ paddingBottom: 8 }}>
+        {artists.length ? (
+          <View style={styles.block}>
+            <T v="micro" style={{ paddingHorizontal: GUTTER, marginBottom: 6 }}>
+              Artistes
+            </T>
+            <View style={{ paddingHorizontal: GUTTER }}>
+              {artists.map((a) => (
+                <ArtistFollowButton key={a.key} artistKey={a.key} name={a.name} detail={`${a.dates} date${a.dates > 1 ? 's' : ''}`} />
+              ))}
+            </View>
+          </View>
+        ) : null}
+        {venues.length ? (
+          <View style={styles.block}>
+            <T v="micro" style={{ paddingHorizontal: GUTTER, marginBottom: 8 }}>
+              Lieux
+            </T>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: GUTTER, gap: 8 }}>
+              {venues.map((v) => (
+                <Chip key={v.slug} small label={v.area ? `${v.name} · ${v.area}` : v.name} onPress={() => router.push({ pathname: '/lieux/[slug]', params: { slug: v.slug } })} />
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+      </View>
+    ) : null
 
   const header = (
     <View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-        <Chip small label={f.cats.length ? CATEGORIES.filter((c) => f.cats.includes(c.slug)).map((c) => c.plural).join(', ') : 'Catégorie'} active={f.cats.length > 0} onPress={() => setSheet('cat')} trailing={<ChevronDown size={15} color={f.cats.length ? colors.bg : colors.text} />} />
-        <Chip small label={f.price ? PRICE_LABEL[f.price] : 'Prix'} active={!!f.price} onPress={() => setSheet('price')} trailing={<ChevronDown size={15} color={f.price ? colors.bg : colors.text} />} />
-        <Chip small label={f.arr.length ? f.arr.join(', ') : f.zone === 'paris' ? 'Paris' : f.zone === 'banlieue' ? 'Banlieue' : 'Quartier'} active={f.arr.length > 0 || !!f.zone} onPress={() => setSheet('place')} trailing={<ChevronDown size={15} color={f.arr.length || f.zone ? colors.bg : colors.text} />} />
-        <Chip small label={locating ? 'Position…' : 'Près de moi'} active={!!f.near} icon={<LocateFixed size={15} color={f.near ? colors.bg : colors.text} />} onPress={() => void toggleNear()} />
-        {active ? <Chip small label="Effacer" onPress={() => setF((x) => ({ ...EMPTY, q: x.q, when: x.when }))} /> : null}
-      </ScrollView>
-
       {f.affiche ? (
         <View style={styles.understood}>
           <T v="small">Déjà à l’affiche :</T>
@@ -222,51 +301,44 @@ export default function Agenda() {
       ) : null}
 
       {first?.total != null ? (
-        <T v="small" style={styles.count}>
-          <Text style={{ color: colors.text, fontFamily: fonts.semibold }}>
-            {first.total.toLocaleString('fr-FR')} sortie{first.total > 1 ? 's' : ''}
-          </Text>
-          {f.near ? ', des plus proches aux plus lointaines' : ', de la plus proche à la plus lointaine'}
-        </T>
-      ) : null}
-
-      {first?.artists?.length ? (
-        <View style={styles.block}>
-          <T v="micro" style={{ paddingHorizontal: GUTTER, marginBottom: 6 }}>
-            Artistes
+        <View style={styles.countRow}>
+          <T v="small" style={{ flex: 1 }}>
+            <Text style={{ color: colors.text, fontFamily: fonts.semibold }}>
+              {first.total.toLocaleString('fr-FR')} sortie{first.total > 1 ? 's' : ''}
+            </Text>
+            {f.near ? ', les plus proches d’abord' : ''}
           </T>
-          <View style={{ paddingHorizontal: GUTTER }}>
-            {first.artists.slice(0, 3).map((a) => (
-              <ArtistFollowButton key={a.key} artistKey={a.key} name={`${a.name} · ${a.dates} date${a.dates > 1 ? 's' : ''}`} />
-            ))}
-          </View>
+          {active ? <Chip small label="Tout effacer" onPress={clearAll} /> : null}
+          {noCinema && !f.affiche ? (
+            <Chip
+              small
+              label="Cinéma"
+              icon={<Clapperboard size={15} color={colors.text} />}
+              onPress={() => {
+                track('agenda_cinema')
+                setF((x) => ({ ...x, cats: ['cinema'] }))
+              }}
+            />
+          ) : null}
         </View>
       ) : null}
 
-      {first?.venues?.length ? (
-        <View style={styles.block}>
-          <T v="micro" style={{ paddingHorizontal: GUTTER, marginBottom: 8 }}>
-            Lieux
-          </T>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: GUTTER, gap: 8 }}>
-            {first.venues.map((v) => (
-              <Chip key={v.slug} small label={v.area ? `${v.name} · ${v.area}` : v.name} onPress={() => router.push({ pathname: '/lieux/[slug]', params: { slug: v.slug } })} />
-            ))}
-          </ScrollView>
-        </View>
-      ) : null}
+      {/* Sans aucune sortie, artistes et lieux restent la seule réponse : en tête aussi. */}
+      {namesFirst || !events.length ? names : null}
 
       {ongoing.length ? (
-        <View style={styles.block}>
+        <View>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: showOngoing }} onPress={() => setShowOngoing((x) => !x)} style={styles.ongoingHead}>
-            <T v="title3">À l’affiche pendant cette période</T>
+            <T v="smallStrong">En cours · {(first?.ongoingTotal ?? ongoing.length).toLocaleString('fr-FR')} à l’affiche</T>
             <ChevronDown size={18} color={colors.muted} style={{ transform: [{ rotate: showOngoing ? '180deg' : '0deg' }] }} />
           </Pressable>
-          {(showOngoing ? ongoing : ongoing.slice(0, 2)).map((e) => (
-            <View key={e.id} style={{ paddingHorizontal: GUTTER }}>
-              <EventCard event={e} variant="row" origin="agenda-affiche" />
-            </View>
-          ))}
+          {showOngoing
+            ? ongoing.map((e) => (
+                <View key={e.id} style={{ paddingHorizontal: GUTTER }}>
+                  <EventCard event={e} variant="row" origin="agenda-affiche" />
+                </View>
+              ))
+            : null}
           {showOngoing && (first?.ongoingTotal ?? 0) > ongoing.length ? (
             <Button
               label={`Tout voir · ${first?.ongoingTotal} à l’affiche`}
@@ -310,50 +382,11 @@ export default function Agenda() {
           ) : null}
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.months}>
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: !month && !f.when }} onPress={() => setWhen(null)} style={[styles.month, !month && !f.when && styles.monthOn]}>
-            <Text style={[styles.monthLabel, !month && !f.when && styles.monthLabelOn]}>Tout</Text>
-            <Text style={[styles.monthCount, !month && !f.when && styles.monthLabelOn]}>à venir</Text>
-          </Pressable>
-          {months.map((m) => {
-            const on = month === m.key
-            return (
-              <Pressable
-                key={m.key}
-                accessibilityRole="button"
-                accessibilityLabel={`${m.label}, ${m.n} sorties`}
-                accessibilityState={{ selected: on, disabled: m.n === 0 }}
-                disabled={m.n === 0}
-                onPress={() => setWhen(on && f.when === m.key ? null : m.key)}
-                style={[styles.month, on && styles.monthOn, m.n === 0 && { opacity: 0.4 }]}>
-                <Text style={[styles.monthLabel, on && styles.monthLabelOn]}>{m.label}</Text>
-                <Text style={[styles.monthCount, on && styles.monthLabelOn]}>{m.n.toLocaleString('fr-FR')}</Text>
-              </Pressable>
-            )
-          })}
-        </ScrollView>
-
-        {month && days.length ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.days}>
-            {days.map((d) => {
-              const on = f.when === d.key
-              const wd = new Date(`${d.key}T12:00:00Z`).getUTCDay()
-              return (
-                <Pressable
-                  key={d.key}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${formatLongDay(new Date(`${d.key}T12:00:00Z`))}, ${d.n} sorties`}
-                  accessibilityState={{ selected: on }}
-                  onPress={() => setWhen(on ? d.key.slice(0, 7) : d.key)}
-                  style={[styles.day, on && styles.dayOn]}>
-                  <Text style={[styles.dayLetter, on && { color: colors.accent }]}>{DAY_LETTERS[wd]}</Text>
-                  <Text style={[styles.dayNum, on && { color: colors.accent }]}>{Number(d.key.slice(8))}</Text>
-                  <View style={[styles.dot, { opacity: d.n > 0 ? 1 : 0 }]} />
-                </Pressable>
-              )
-            })}
-          </ScrollView>
-        ) : null}
+        <View style={styles.line}>
+          <LineButton label={whenText ?? 'Quand'} on={!!whenText} onPress={() => setSheet('when')} />
+          <LineButton label={catText ?? 'Quoi'} on={!!catText} onPress={() => setSheet('cat')} />
+          <LineButton label={filterCount ? `Filtres · ${filterCount}` : 'Filtres'} on={filterCount > 0} filters onPress={() => setSheet('filters')} />
+        </View>
       </View>
 
       {list.isError && !list.data ? (
@@ -376,6 +409,7 @@ export default function Agenda() {
               ) : null}
             </View>
           )}
+          renderSectionFooter={({ section }) => (!namesFirst && section.key === sections[0]?.key ? names : null)}
           renderItem={({ item }) => (
             <View style={{ paddingHorizontal: GUTTER }}>
               <EventCard event={item} variant="row" origin="agenda" />
@@ -391,8 +425,8 @@ export default function Agenda() {
             ) : (
               <EmptyState
                 title="Rien pour ces critères"
-                text={f.when ? 'Essaie un autre mois, ou retire un filtre.' : 'Retire un filtre ou cherche autre chose.'}
-                action={active || f.when || f.q ? <Button label="Tout effacer" kind="secondary" compact onPress={() => { setText(''); setF(EMPTY) }} /> : undefined}
+                text={f.when ? 'Essaie une autre date, ou retire un filtre.' : 'Retire un filtre ou cherche autre chose.'}
+                action={active || f.q ? <Button label="Tout effacer" kind="secondary" compact onPress={clearAll} /> : undefined}
               />
             )
           }
@@ -412,14 +446,123 @@ export default function Agenda() {
         />
       )}
 
-      <FilterSheet sheet={sheet} onClose={() => setSheet(null)} f={f} setF={setF} />
+      <FilterSheet sheet={sheet} onClose={() => setSheet(null)} f={f} setF={setF} locating={locating} onNear={() => void toggleNear()} title={sheet === 'when' ? 'Quand' : sheet === 'cat' ? 'Quoi' : 'Filtres'}>
+        {sheet === 'when' ? (
+          <WhenPicker
+            when={f.when ?? dateFromText}
+            month={month}
+            months={months}
+            days={days}
+            onPick={(when, done) => {
+              setWhen(when)
+              if (done) setSheet(null)
+            }}
+          />
+        ) : null}
+      </FilterSheet>
     </View>
   )
 }
 
-// ── Feuilles de filtres ───────────────────────────────────────────────────
+/** Un des 3 boutons de la ligne « Quand · Quoi · Filtres ». */
+function LineButton({ label, on, filters, onPress }: { label: string; on: boolean; filters?: boolean; onPress: () => void }) {
+  const Icon = filters ? SlidersHorizontal : ChevronDown
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={onPress} style={({ pressed }) => [styles.lineBtn, on && styles.lineBtnOn, { opacity: pressed ? 0.8 : 1 }]}>
+      <Text maxFontSizeMultiplier={1.4} numberOfLines={1} style={[styles.lineLabel, on && { color: colors.bg }]}>
+        {label}
+      </Text>
+      <Icon size={15} color={on ? colors.bg : colors.text} />
+    </Pressable>
+  )
+}
 
-function FilterSheet({ sheet, onClose, f, setF }: { sheet: Sheet; onClose: () => void; f: Filters; setF: (fn: (x: Filters) => Filters) => void }) {
+// ── Quand : raccourcis, mois avec leur nombre de sorties, jours du mois ────
+
+function WhenPicker({
+  when,
+  month,
+  months,
+  days,
+  onPick,
+}: {
+  when: string | null
+  month: string | null
+  months: NonNullable<AgendaResponse['months']>
+  days: NonNullable<AgendaResponse['days']>
+  /** `done` : le choix est complet, on peut fermer (un mois laisse choisir un jour). */
+  onPick: (when: string | null, done: boolean) => void
+}) {
+  return (
+    <>
+      <Chip label="Tout ce qui vient" active={!when} onPress={() => onPick(null, true)} />
+      {QUICK.map((x) => (
+        <Chip key={x.key} label={x.label} active={when === x.key} onPress={() => onPick(x.key, true)} />
+      ))}
+      <View style={styles.months}>
+        {months.map((m) => {
+          const on = month === m.key
+          return (
+            <Pressable
+              key={m.key}
+              accessibilityRole="button"
+              accessibilityLabel={`${m.label}, ${m.n} sorties`}
+              accessibilityState={{ selected: on, disabled: m.n === 0 }}
+              disabled={m.n === 0}
+              onPress={() => onPick(on && when === m.key ? null : m.key, false)}
+              style={[styles.month, on && styles.monthOn, m.n === 0 && { opacity: 0.4 }]}>
+              <Text style={[styles.monthLabel, on && styles.monthLabelOn]}>{m.label}</Text>
+              <Text style={[styles.monthCount, on && styles.monthLabelOn]}>{m.n.toLocaleString('fr-FR')}</Text>
+            </Pressable>
+          )
+        })}
+      </View>
+      {month && days.length ? (
+        <View style={styles.days}>
+          {days.map((d) => {
+            const on = when === d.key
+            const wd = new Date(`${d.key}T12:00:00Z`).getUTCDay()
+            return (
+              <Pressable
+                key={d.key}
+                accessibilityRole="button"
+                accessibilityLabel={`${formatLongDay(new Date(`${d.key}T12:00:00Z`))}, ${d.n} sorties`}
+                accessibilityState={{ selected: on }}
+                onPress={() => onPick(on ? d.key.slice(0, 7) : d.key, !on)}
+                style={[styles.day, on && styles.dayOn]}>
+                <Text style={[styles.dayLetter, on && { color: colors.accent }]}>{DAY_LETTERS[wd]}</Text>
+                <Text style={[styles.dayNum, on && { color: colors.accent }]}>{Number(d.key.slice(8))}</Text>
+                <View style={[styles.dot, { opacity: d.n > 0 ? 1 : 0 }]} />
+              </Pressable>
+            )
+          })}
+        </View>
+      ) : null}
+    </>
+  )
+}
+
+// ── Feuilles (Quand, Quoi, Filtres) ───────────────────────────────────────
+
+function FilterSheet({
+  sheet,
+  title,
+  onClose,
+  f,
+  setF,
+  locating,
+  onNear,
+  children,
+}: {
+  sheet: Sheet
+  title: string
+  onClose: () => void
+  f: Filters
+  setF: (fn: (x: Filters) => Filters) => void
+  locating: boolean
+  onNear: () => void
+  children?: React.ReactNode
+}) {
   const insets = useSafeAreaInsets()
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   return (
@@ -428,20 +571,34 @@ function FilterSheet({ sheet, onClose, f, setF }: { sheet: Sheet; onClose: () =>
       <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
         <View style={styles.grabber} />
         <T v="title2" style={{ marginBottom: 14 }}>
-          {sheet === 'cat' ? 'Catégorie' : sheet === 'price' ? 'Prix' : 'Où'}
+          {title}
         </T>
-        <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={styles.sheetChips}>
-          {sheet === 'cat'
-            ? CATEGORIES.map((c) => <Chip key={c.slug} label={c.plural} active={f.cats.includes(c.slug)} onPress={() => setF((x) => ({ ...x, cats: toggle(x.cats, c.slug).slice(0, 4) }))} />)
-            : null}
-          {sheet === 'price'
-            ? (['free', '20', '50'] as const).map((p) => <Chip key={p} label={PRICE_LABEL[p]} active={f.price === p} onPress={() => setF((x) => ({ ...x, price: x.price === p ? null : p }))} />)
-            : null}
-          {sheet === 'place' ? (
+        <ScrollView style={{ maxHeight: 440 }} contentContainerStyle={styles.sheetChips}>
+          {children}
+          {sheet === 'cat' ? (
             <>
+              <Chip label="Tout" active={!f.cats.length} onPress={() => setF((x) => ({ ...x, cats: [] }))} />
+              {CATEGORIES.map((c) => (
+                <Chip key={c.slug} label={c.plural} active={f.cats.includes(c.slug)} onPress={() => setF((x) => ({ ...x, cats: toggle(x.cats, c.slug).slice(0, 4) }))} />
+              ))}
+            </>
+          ) : null}
+          {sheet === 'filters' ? (
+            <>
+              <Chip label={locating ? 'Position…' : 'Près de moi'} active={!!f.near} icon={<LocateFixed size={16} color={f.near ? colors.bg : colors.text} />} onPress={onNear} />
+              <Chip label="En famille" active={f.family} onPress={() => setF((x) => ({ ...x, family: !x.family }))} />
+              <T v="smallStrong" style={styles.sheetTitle}>
+                Prix
+              </T>
+              {(['free', '20', '50'] as const).map((p) => (
+                <Chip key={p} label={PRICE_LABEL[p]} active={f.price === p} onPress={() => setF((x) => ({ ...x, price: x.price === p ? null : p }))} />
+              ))}
+              <T v="smallStrong" style={styles.sheetTitle}>
+                Où
+              </T>
               <Chip label="Paris" active={f.zone === 'paris'} onPress={() => setF((x) => ({ ...x, zone: x.zone === 'paris' ? null : 'paris' }))} />
               <Chip label="Banlieue" active={f.zone === 'banlieue'} onPress={() => setF((x) => ({ ...x, zone: x.zone === 'banlieue' ? null : 'banlieue', arr: [] }))} />
-              <View style={{ width: '100%', height: 8 }} />
+              <View style={{ width: '100%' }} />
               {ARRONDISSEMENTS.map((a) => (
                 <Chip key={a} small label={a} active={f.arr.includes(a)} onPress={() => setF((x) => ({ ...x, arr: toggle(x.arr, a).slice(0, 6), zone: x.zone === 'banlieue' ? null : x.zone }))} />
               ))}
@@ -458,21 +615,24 @@ const styles = StyleSheet.create({
   head: { backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, paddingBottom: 10 },
   searchBox: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: GUTTER, marginTop: 12, minHeight: 48, paddingHorizontal: 14, borderRadius: radius.lg, backgroundColor: colors.field, borderWidth: 1, borderColor: colors.line },
   searchInput: { flex: 1, fontFamily: fonts.regular, fontSize: 16, color: colors.text, paddingVertical: 10 },
-  months: { paddingHorizontal: GUTTER, gap: 6, paddingTop: 12 },
+  line: { flexDirection: 'row', gap: 8, paddingHorizontal: GUTTER, paddingTop: 10 },
+  lineBtn: { flex: 1, minHeight: HIT, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 8, borderRadius: radius.full, borderWidth: 1, borderColor: colors.line2 },
+  lineBtnOn: { backgroundColor: colors.text, borderColor: colors.text },
+  lineLabel: { flexShrink: 1, fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
+  months: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 12 },
   month: { minWidth: 66, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, borderWidth: 1, borderColor: colors.line2, alignItems: 'center' },
   monthOn: { backgroundColor: colors.text, borderColor: colors.text },
   monthLabel: { fontFamily: fonts.bold, fontSize: 14, color: colors.text },
   monthCount: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted, marginTop: 1 },
   monthLabelOn: { color: colors.bg },
-  days: { paddingHorizontal: GUTTER, gap: 4, paddingTop: 10 },
+  days: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', gap: 4, paddingTop: 10 },
   day: { width: 44, paddingVertical: 6, borderRadius: 12, alignItems: 'center' },
   dayOn: { backgroundColor: colors.accentSoft },
   dayLetter: { fontFamily: fonts.semibold, fontSize: 11, textTransform: 'uppercase', color: colors.muted },
   dayNum: { fontFamily: fonts.bold, fontSize: 18, color: colors.text, marginTop: 1 },
   dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: colors.accent, marginTop: 3 },
-  filters: { paddingHorizontal: GUTTER, gap: 8, paddingTop: 12 },
   understood: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: GUTTER, marginTop: 12 },
-  count: { paddingHorizontal: GUTTER, marginTop: 14 },
+  countRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: GUTTER, marginTop: 8, minHeight: HIT },
   block: { marginTop: 18 },
   ongoingHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: GUTTER, minHeight: 44 },
   dayHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingTop: 16, paddingBottom: 6, backgroundColor: colors.bg },
@@ -481,5 +641,6 @@ const styles = StyleSheet.create({
   scrim: { flex: 1, backgroundColor: colors.scrimStrong },
   sheet: { backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: GUTTER, paddingTop: 10 },
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.line2, marginBottom: 14 },
+  sheetTitle: { width: '100%', marginTop: 10 },
   sheetChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 })

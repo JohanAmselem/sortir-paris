@@ -10,7 +10,7 @@ import { BellRing, ChevronDown, ChevronUp, MapPin, Search, X } from 'lucide-reac
 import { formatShortDay, formatTime } from '@/shared'
 import { useSession } from '@/lib/auth'
 import { useArtistDates, useArtistSuggest, useFollowArtist, useMe, useUnfollow } from '@/lib/queries'
-import { pushStatus, enablePush, type PushStatus } from '@/lib/push'
+import { enablePushWithMessage, pushRegistered, pushStatus } from '@/lib/push'
 import { Button, Card, EmptyState, Loading, T } from '@/components/ui'
 import { colors, fonts, GUTTER, radius } from '@/theme'
 
@@ -43,7 +43,7 @@ export default function MesArtistes() {
   const [q, setQ] = useState('')
   const [debounced, setDebounced] = useState('')
   const [open, setOpen] = useState<string | null>(null)
-  const [push, setPush] = useState<PushStatus | null>(null)
+  const [offerPush, setOfferPush] = useState(false)
   const suggest = useArtistSuggest(debounced)
   const follow = useFollowArtist()
   const unfollow = useUnfollow()
@@ -53,7 +53,10 @@ export default function MesArtistes() {
     return () => clearTimeout(t)
   }, [q])
   useEffect(() => {
-    pushStatus().then(setPush)
+    // À activer, ou autorisé par le téléphone sans que cet appareil soit inscrit.
+    Promise.all([pushStatus(), pushRegistered()])
+      .then(([status, registered]) => setOfferPush(status === 'undetermined' || (status === 'granted' && !registered)))
+      .catch(() => {})
   }, [])
 
   if (!session) {
@@ -74,13 +77,16 @@ export default function MesArtistes() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.paper }} contentContainerStyle={{ padding: GUTTER, paddingBottom: insets.bottom + 32 }} keyboardShouldPersistTaps="handled">
-      {push === 'undetermined' ? (
+      {offerPush ? (
         <Card style={{ marginBottom: 16, backgroundColor: colors.accentSoft, borderColor: colors.accentGlow }}>
           <T v="bodyStrong">Être prévenu sur ce téléphone</T>
           <T v="small" style={{ marginTop: 4 }}>
             Nouvelle date, billetterie qui ouvre, rappel la veille.
           </T>
-          <Button label="Activer les notifications" compact kind="accent" style={{ marginTop: 10, alignSelf: 'flex-start' }} onPress={() => enablePush().then(setPush)} />
+          <Button label="Activer les notifications" compact kind="accent" style={{ marginTop: 10, alignSelf: 'flex-start' }} onPress={async () => {
+              const status = await enablePushWithMessage()
+              setOfferPush(status !== 'denied' && !(await pushRegistered()))
+            }} />
         </Card>
       ) : null}
 

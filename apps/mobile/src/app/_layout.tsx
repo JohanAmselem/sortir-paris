@@ -34,6 +34,7 @@ function PushBridge() {
     if (last) openNotification(last)
   }, [last])
   useEffect(() => {
+    // Un échec est déjà mesuré (push_error) et visible dans les réglages : rien à montrer ici.
     if (session) refreshPushToken().catch(() => {})
   }, [session])
   return null
@@ -94,6 +95,7 @@ export default function RootLayout() {
               <Stack.Screen name="films/[slug]" options={{ title: '' }} />
               <Stack.Screen name="compte/artistes" options={{ title: 'Mes artistes et lieux' }} />
               <Stack.Screen name="reglages" options={{ title: 'Compte et réglages' }} />
+              <Stack.Screen name="gouts" options={{ presentation: 'modal', title: 'Mes goûts' }} />
               <Stack.Screen name="connexion" options={{ presentation: 'modal', title: 'Se connecter' }} />
             </Stack>
             <Toast />

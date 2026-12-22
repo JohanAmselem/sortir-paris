@@ -1,5 +1,8 @@
 import Link from 'next/link'
 import { ArrowRight, BellRing } from 'lucide-react'
+import { ForYou } from '@/components/home/for-you'
+import { LetterBlock } from '@/components/letter/letter-signup'
+import { getDeadlines } from '@/lib/deadlines'
 import { HomeTop } from '@/components/home/home-top'
 import { DataUnavailable, EventList, EventRail, SectionHeader } from '@/components/events/blocks'
 import { EventImage } from '@/components/ui/event-image'
@@ -8,7 +11,7 @@ import { agendaHref } from '@/lib/agenda-view'
 import { getWindow, parisParts } from '@/lib/paris-time'
 import { safeJsonLd } from '@/lib/json-ld'
 import { SITE_URL } from '@/lib/site'
-import type { EnvieTile, HomeV2Response, HomeWhen } from '@/lib/api-v2/contract'
+import type { DeadlinesResponse, EnvieTile, HomeV2Response, HomeWhen } from '@/lib/api-v2/contract'
 
 // Anonyme, le même pour tout le monde : statique, régénéré toutes les 5 minutes.
 export const revalidate = 300
@@ -68,6 +71,7 @@ export default async function HomePage() {
     console.error('[accueil]', err)
     failed = true
   }
+  const deadlines: DeadlinesResponse = await getDeadlines().catch(() => ({ ending: [], toBook: [] }))
   const now = home.generatedAt ? new Date(home.generatedAt) : new Date()
   const lastBig = home.bigDates.at(-1)
   const bigUntil = lastBig ? parisParts(new Date(lastBig.startDate)).year : null
@@ -91,6 +95,8 @@ export default async function HomePage() {
 
       <HomeTop initial={{ when: home.when, picks: home.picks, count: home.count }} dateLines={dateLines(now)} nowIso={now.toISOString()} />
       {failed && <DataUnavailable className="mx-4 mt-6" />}
+
+      <ForYou />
 
       {home.envies.length > 0 && (
         <section aria-labelledby="envies-titre" className="px-4 pt-12">
@@ -129,12 +135,21 @@ export default async function HomePage() {
         </section>
       )}
 
-      {home.expos.length > 0 && (
-        <section aria-labelledby="expos-titre" className="px-4 pt-12">
-          <SectionHeader id="expos-titre" title="Expos du moment" href="/categories/expos" linkLabel="Toutes" />
-          <EventList events={home.expos.slice(0, 6)} now={now} className="mt-2 md:grid md:grid-cols-2 md:gap-x-8 md:divide-y-0" />
+      {deadlines.toBook.length >= 3 && (
+        <section aria-labelledby="reserver-titre" className="px-4 pt-12">
+          <SectionHeader id="reserver-titre" title="À réserver" sub="La billetterie vient d’ouvrir, ou ouvre bientôt" />
+          <EventRail events={deadlines.toBook.slice(0, 8).map((d) => d.event)} now={now} dateBox className="mt-4" />
         </section>
       )}
+
+      {deadlines.ending.length > 0 && (
+        <section aria-labelledby="fini-titre" className="px-4 pt-12">
+          <SectionHeader id="fini-titre" title="Bientôt fini" sub="Derniers jours pour y aller" href="/agenda?affiche=1" />
+          <EventList events={deadlines.ending.slice(0, 6)} now={now} className="mt-2 md:grid md:grid-cols-2 md:gap-x-8 md:divide-y-0" />
+        </section>
+      )}
+
+      <LetterBlock source="accueil" className="mx-4 mt-14" />
 
       <section aria-labelledby="alertes-titre" className="px-4 pt-12">
         <div className="overflow-hidden rounded-2xl bg-linear-to-br from-accent-strong/55 via-night-soft to-surface p-6 md:flex md:items-center md:justify-between md:gap-8 md:p-8">

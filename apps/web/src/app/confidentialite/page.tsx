@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/confidentialite' },
 }
 
-const LAST_UPDATE = '21 novembre 2026'
+const LAST_UPDATE = '22 décembre 2026'
 
 const A = ({ href, children }: { href: string; children: React.ReactNode }) => (
   <a href={href} className="font-semibold text-accent underline underline-offset-2" rel="noopener noreferrer">
@@ -33,17 +33,26 @@ const DATA = [
   { what: 'Compte', detail: 'Ton adresse e-mail, et ton nom et ta photo de profil si tu te connectes avec Google.' },
   {
     what: 'Préférences et suivis',
-    detail: 'Les catégories, ambiances et quartiers que tu choisis, les artistes et les lieux que tu suis, tes réglages d’alertes.',
+    detail: 'Les catégories, styles de musique, quartiers et budget que tu choisis, les artistes et les lieux que tu suis, tes réglages d’alertes.',
   },
   { what: 'Activité sur le site', detail: 'Tes sorties gardées, tes « J’y vais », tes avis, tes réponses aux jeux du Club (swipes, quiz).' },
   {
     what: 'Notifications sur l’appareil',
     detail: 'Si tu les actives : l’abonnement technique fourni par ton navigateur (adresse d’envoi et clés de chiffrement) ou, dans l’appli, le jeton de notification de ton téléphone et son système (iOS ou Android), sans autre information sur l’appareil.',
   },
-  { what: 'Newsletter', detail: 'Ton adresse e-mail, si tu t’inscris à la lettre hebdo.' },
+  {
+    what: 'La lettre Paname',
+    detail:
+      'Si tu t’inscris : ton adresse e-mail, tes goûts, la date et le texte de ton accord, et les sorties déjà envoyées (pour ne pas te les répéter). On ne sait pas si tu ouvres la lettre ni sur quoi tu cliques.',
+  },
+  {
+    what: 'Invitations « On y va ? »',
+    detail: 'La sortie, ton prénom, et le prénom et la réponse de tes amis. Toute personne qui a le lien peut les voir.',
+  },
+  { what: 'Lien d’agenda', detail: 'Si tu relies ton agenda : une adresse personnelle qui donne tes sorties à ton application d’agenda.' },
   {
     what: 'Position',
-    detail: 'Utilisée uniquement sur ton appareil (navigateur ou appli) pour « Autour de moi » et la carte, si tu l’autorises. Elle sert à la recherche du moment et n’est jamais enregistrée par Paname Club.',
+    detail: 'Demandée seulement quand tu touches « Près de moi » ou la carte, si tu l’autorises. Elle sert à la recherche du moment et n’est pas enregistrée dans ton compte.',
   },
   { what: 'Journaux techniques', detail: 'Adresse IP, pages demandées, erreurs : nécessaires au fonctionnement et à la sécurité du site.' },
   {
@@ -55,7 +64,7 @@ const DATA = [
 const PROCESSORS: Array<{ name: string; role: string; where?: string }> = [
   { name: 'Supabase', role: 'Base de données et authentification', where: 'Union européenne (Paris, AWS eu-west-3)' },
   { name: 'Vercel', role: 'Hébergement du site (Vercel Inc., États-Unis)' },
-  { name: 'Resend', role: 'Envoi des e-mails (alertes, newsletter)' },
+  { name: 'Resend', role: 'Envoi des e-mails (alertes, lettre)' },
   { name: 'Mapbox', role: 'Affichage des cartes (ton navigateur charge les cartes depuis Mapbox)' },
   {
     name: 'Anthropic',
@@ -106,8 +115,7 @@ export default function ConfidentialitePage() {
             ))}
           </dl>
           <p>
-            Sans compte, tes swipes et ton quiz sont gardés dans ton navigateur (stockage local) et repris dans ton compte si tu
-            en crées un.
+            Sans compte, les goûts que tu choisis sont aussi gardés dans ton navigateur (stockage local), pour afficher « Pour toi ».
           </p>
         </Section>
 
@@ -123,8 +131,8 @@ export default function ConfidentialitePage() {
               activant ; tu peux le retirer à tout moment dans « Mes artistes » ou dans les réglages de ton navigateur.
             </li>
             <li>
-              <strong className="font-semibold text-ink">Newsletter</strong> : ton consentement (inscription confirmée par
-              e-mail), retirable à tout moment.
+              <strong className="font-semibold text-ink">La lettre Paname</strong> : ton consentement (inscription confirmée par
+              e-mail, ou activée depuis ton compte), retirable en un clic dans chaque lettre.
             </li>
             <li>
               <strong className="font-semibold text-ink">Sécurité et bon fonctionnement</strong> (journaux techniques,
@@ -138,7 +146,9 @@ export default function ConfidentialitePage() {
           <ul className="list-disc space-y-2 pl-5">
             <li>Compte et données associées : tant que ton compte existe, jusqu’à sa suppression.</li>
             <li>Abonnements aux notifications : supprimés dès que tu les désactives, que tu te déconnectes de l’appli, ou que ton navigateur ou ton téléphone les invalide.</li>
-            <li>Newsletter : jusqu’à ta désinscription.</li>
+            <li>La lettre Paname : jusqu’à ta désinscription. On garde ensuite ton adresse uniquement pour ne plus t’écrire.</li>
+            <li>Invitations « On y va ? » et réponses : effacées 30 jours après la sortie.</li>
+            <li>Lien d’agenda : jusqu’à ce que tu en crées un autre ou que tu supprimes ton compte.</li>
             <li>Journaux techniques : 12 mois au maximum.</li>
           </ul>
         </Section>

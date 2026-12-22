@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { useSitePath } from '@/lib/use-site-path'
 import { Bookmark, CalendarDays, Map, Moon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -21,7 +21,7 @@ const MATCHES: Record<string, string[]> = {
 }
 
 export function BottomNav() {
-  const pathname = usePathname()
+  const pathname = useSitePath()
   // La fiche a sa propre barre (Garder, Réserver).
   if (/^\/evenements\/[^/]+$/.test(pathname)) return null
 

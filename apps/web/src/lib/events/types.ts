@@ -56,6 +56,12 @@ export interface EventQuery {
   intents?: string[]
   /** Narrow topics from the search box (see TOPIC_RULES), e.g. 'humour'. */
   topics?: string[]
+  /** Categories guessed from a music style: not shown as filters. */
+  impliedCategories?: boolean
+  /** Music styles (lib/tastes.ts), OR-ed. Only narrow musical outings: an exhibition always passes. */
+  genres?: string[]
+  /** Only events a source confirmed within N days (the letter). */
+  seenWithinDays?: number | null
   /** Categories left out (e.g. cinema on "Ce soir", shown in its own block). */
   excludeCategories?: string[]
   /** Leave out events with this exact title (case-insensitive): "Tu aimeras aussi". */

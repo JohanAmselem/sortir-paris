@@ -1,6 +1,6 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
+import { useSitePath } from '@/lib/use-site-path'
 import { useEffect, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { SiteSearch } from '@/components/search/site-search'
@@ -11,7 +11,7 @@ import { SiteSearch } from '@/components/search/site-search'
  * déjà la leur en haut de page.
  */
 export function HeaderSearch() {
-  const pathname = usePathname()
+  const pathname = useSitePath()
   const [open, setOpen] = useState(false)
   useEffect(() => setOpen(false), [pathname])
   const hasOwn = pathname === '/' || pathname === '/agenda' || pathname.startsWith('/agenda/')

@@ -12,6 +12,8 @@ export interface SearchFilters {
   intents: string[]
   topics: string[]
   free: boolean
+  /** The categories only come from a music style ("jazz"): they narrow the search, nobody chose them. */
+  implied?: boolean
 }
 
 type Rule = {
@@ -65,7 +67,10 @@ export function extractSearchFilters(raw: string): SearchFilters {
     if (!rule.keepText) t = t.replace(rule.re, ' ')
     if (rule.category && !out.categories.includes(rule.category)) out.categories.push(rule.category)
     // An explicit category word ("concert jazz") wins over the genre's default set.
-    if (rule.categories && !out.categories.length) out.categories.push(...rule.categories)
+    if (rule.categories && !out.categories.length) {
+      out.categories.push(...rule.categories)
+      out.implied = true
+    }
     if (rule.intent && !out.intents.includes(rule.intent)) out.intents.push(rule.intent)
     if (rule.topic && !out.topics.includes(rule.topic)) out.topics.push(rule.topic)
     if (rule.free) out.free = true

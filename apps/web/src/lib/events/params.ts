@@ -7,6 +7,7 @@
 import { CATEGORY_BY_SLUG, INTENT_BY_SLUG, TOPIC_RULES, normalizeArrondissement } from './taxonomy'
 import { extractSearchFilters } from './search-synonyms'
 import { whenFromText } from '../search/when-text'
+import { GENRE_BY_SLUG } from '../tastes'
 import type { EventQuery, SortKey } from './types'
 
 type Params = Record<string, string | string[] | undefined> | URLSearchParams
@@ -49,6 +50,7 @@ export function parseEventParams(p: Params, now: Date = new Date(), opts: { read
       : null
   const sort = get(p, 'sort') as SortKey | undefined
   let q = get(p, 'q')?.trim().slice(0, 120) || null
+  let implied = false
   const topics = csv(get(p, 'topic')).filter((t) => t in TOPIC_RULES)
   let free = get(p, 'free') === '1' || get(p, 'free') === 'true'
   // "jazz samedi", "Angèle en mars" → a date window (unless one is already chosen).
@@ -64,18 +66,24 @@ export function parseEventParams(p: Params, now: Date = new Date(), opts: { read
     const found = extractSearchFilters(q)
     q = found.q
     // Categories chosen in the filters win over those guessed from the text.
-    if (!categories.length) categories.push(...found.categories)
+    if (!categories.length) {
+      categories.push(...found.categories)
+      implied = Boolean(found.implied)
+    }
     intents.push(...found.intents)
     topics.push(...found.topics)
     free ||= found.free
   }
+  const genres = csv(get(p, 'genre')).filter((g) => g in GENRE_BY_SLUG)
   const excludeCategories = csv(get(p, 'xcat')).filter((c) => c in CATEGORY_BY_SLUG)
   return {
     when,
-    categories: [...new Set(categories)].slice(0, 4),
-    arrondissements: [...new Set(arrondissements)].slice(0, 6),
+    categories: [...new Set(categories)].slice(0, 12),
+    arrondissements: [...new Set(arrondissements)].slice(0, 20),
     intents: [...new Set(intents)].slice(0, 3),
     topics: [...new Set(topics)].slice(0, 2),
+    ...(implied ? { impliedCategories: true } : {}),
+    ...(genres.length ? { genres: [...new Set(genres)] } : {}),
     excludeCategories: [...new Set(excludeCategories)].slice(0, 4),
     free,
     maxPrice: Number.isFinite(max) && max > 0 ? Math.min(max, 500) : null,
@@ -95,6 +103,7 @@ export function buildEventParams(q: EventQuery): URLSearchParams {
   if (q.arrondissements?.length) s.set('arr', q.arrondissements.join(','))
   if (q.intents?.length) s.set('mood', q.intents.join(','))
   if (q.topics?.length) s.set('topic', q.topics.join(','))
+  if (q.genres?.length) s.set('genre', q.genres.join(','))
   if (q.excludeCategories?.length) s.set('xcat', q.excludeCategories.join(','))
   if (q.free) s.set('free', '1')
   if (q.zone) s.set('zone', q.zone)
@@ -122,6 +131,7 @@ export function countFilters(q: EventQuery): number {
     (q.arrondissements?.length ?? 0) +
     (q.intents?.length ?? 0) +
     (q.topics?.length ?? 0) +
+    (q.genres?.length ?? 0) +
     Number(Boolean(q.free)) +
     Number(q.maxPrice != null) +
     Number(Boolean(q.near)) +

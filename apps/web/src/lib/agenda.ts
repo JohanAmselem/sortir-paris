@@ -78,6 +78,8 @@ export async function getAgenda(params: Params, opts: { limit?: number; offset?:
       text,
       categories: query.categories ?? [],
       free: Boolean(query.free),
+      ...(query.impliedCategories ? { impliedCategories: true } : {}),
+      ...(query.genres?.length ? { genres: query.genres } : {}),
     },
     events: page.events,
     nextCursor: page.nextCursor ?? null,

@@ -7,6 +7,7 @@ import { nextMonthKeys } from '@/lib/paris-time'
 const CATEGORIES = ['concerts', 'theatre', 'spectacles', 'expos', 'soirees'] as const
 
 const SITE = [
+  { href: '/newsletter', label: 'La lettre Paname' },
   { href: '/alertes-concerts', label: 'Alertes concerts' },
   { href: '/lieux', label: 'Les lieux' },
   { href: '/confidentialite', label: 'Confidentialité' },

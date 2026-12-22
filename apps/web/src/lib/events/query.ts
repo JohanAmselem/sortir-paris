@@ -13,6 +13,7 @@ import { ACCENTS_FROM, ACCENTS_TO, filmSlug, foldText } from './fold'
 import { workLikePattern } from './works-utils'
 import { SIGNATURE_VENUE_REGEX, isSignatureVenue } from '@/lib/venues-signature'
 import { hdImageUrl } from '@/lib/images'
+import { GENRE_BY_SLUG, MUSIC_CATEGORIES } from '@/lib/tastes'
 
 export { foldText }
 import type { CardEvent, EventPage, EventQuery } from './types'
@@ -100,7 +101,12 @@ export function searchTokens(q: string): string[] {
 export function intentCondition(slug: string): SQL | null {
   const rule = INTENT_RULES[slug]
   if (!rule) return null
-  const parts: SQL[] = [textMatch('~', foldText(rule.pattern))]
+  const text = textMatch('~', foldText(rule.pattern))
+  const parts: SQL[] = [
+    rule.cinemaPattern
+      ? sql`(${text} and (coalesce(${categories.slug}, '') <> 'cinema' or ${textMatch('~', foldText(rule.cinemaPattern))}))`
+      : text,
+  ]
   if (rule.categories?.length) {
     parts.push(sql`${categories.slug} in ${rule.categories}`)
   }
@@ -287,6 +293,12 @@ export function buildConditions(
   if (query.excludeCategories?.length) {
     conds.push(sql`(${categories.slug} is null or ${categories.slug} not in ${query.excludeCategories})`)
   }
+  const genres = (query.genres ?? []).filter((g) => g in GENRE_BY_SLUG)
+  if (genres.length) {
+    const pattern = genres.map((g) => GENRE_BY_SLUG[g].pattern).join('|')
+    conds.push(sql`(coalesce(${categories.slug}, '') not in ${MUSIC_CATEGORIES} or ${textMatch('~', pattern)})`)
+  }
+  if (query.seenWithinDays) conds.push(sql`${events.lastSeenAt} >= ${ts(new Date(now.getTime() - query.seenWithinDays * 86400_000))}`)
   if (query.excludeTitle) conds.push(sql`lower(${events.title}) <> ${query.excludeTitle.toLowerCase()}`)
   if (window?.key === 'tonight') {
     // Weekly classes stored as one long run (yoga, conversation, atelier hebdo)
@@ -306,8 +318,12 @@ export function buildConditions(
   if (query.oneOffOnly) conds.push(sql`not ${isLongRunSql}`)
   if (query.runsOnly) conds.push(isLongRunSql)
   const startRef = window?.start ?? now
-  if (query.excludeOngoing) conds.push(sql`${events.startDate} >= ${ts(startRef)}`)
-  if (query.ongoingOnly) conds.push(sql`${events.startDate} < ${ts(startRef)}`)
+  // Les agendas ouverts redatent une exposition au jour même : elle est « en cours », pas une
+  // sortie du jour. Pareil sans horaire connu. Une pièce avec une heure reste au jour de sa prochaine séance.
+  const ongoingSql = sql`(${events.startDate} < ${ts(startRef)} or (${isLongRunSql} and (${events.startDate} < ${ts(new Date(startRef.getTime() + 3600_000))} or coalesce(${categories.slug}, '') = 'expos' or not ${events.timeKnown})
+    and (${events.startDate} at time zone 'Europe/Paris')::date <= (${ts(startRef)} at time zone 'Europe/Paris')::date))`
+  if (query.excludeOngoing) conds.push(sql`not ${ongoingSql}`)
+  if (query.ongoingOnly) conds.push(ongoingSql)
   if (query.zone === 'paris') conds.push(inParisSql)
   if (query.zone === 'banlieue') conds.push(sql`(${venues.id} is not null and not ${inParisSql})`)
   if (query.withImage) conds.push(sql`${events.imageUrl} is not null`)
@@ -516,6 +532,13 @@ export function queryEvents(query: EventQuery): Promise<EventPage> {
   if (q.q) q.q = q.q.trim().slice(0, 120)
   return withTimeout(cachedQuery(q), STATEMENT_TIMEOUT_MS + 1500, 'queryEvents')
 }
+
+/**
+ * Lecture directe, sans cache. Le cache rend d'abord l'ancienne réponse puis la
+ * renouvelle : bon pour une page très vue, faux pour la lettre, dont les listes
+ * n'ont pas été lues depuis une semaine.
+ */
+export const queryEventsNow = (query: EventQuery): Promise<EventPage> => withTimeout(runQuery(query), STATEMENT_TIMEOUT_MS + 1500, 'queryEventsNow')
 
 /** Same as queryEvents but never throws: returns an empty page and logs. */
 export async function safeQueryEvents(query: EventQuery): Promise<EventPage & { error?: boolean }> {

@@ -69,7 +69,10 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
   const [data, setData] = useState<GeoJSON.FeatureCollection<GeoJSON.Point, VenueProps> | null>(null)
   const [loading, setLoading] = useState(false)
   const [dataError, setDataError] = useState(false)
-  const [visible, setVisible] = useState<VenueProps[]>([])
+  const [inView, setVisible] = useState<VenueProps[] | null>(null)
+  // Rien n'est compté tant que la carte n'a pas dessiné les lieux : « Chargement… », jamais « 0 sortie ».
+  const visible = useMemo(() => inView ?? [], [inView])
+  const counting = !inView && !dataError
   const [selected, setSelected] = useState<VenueProps | null>(null)
   const [selectedEvents, setSelectedEvents] = useState<CardEvent[] | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
@@ -464,9 +467,9 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
           ) : (
             <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setPanelOpen((o) => !o)} aria-expanded={panelOpen}>
               <p className="t-title3 text-ink">
-                {totalVisible.toLocaleString('fr-FR')} sortie{totalVisible > 1 ? 's' : ''} dans cette zone
+                {counting ? 'Chargement…' : `${totalVisible.toLocaleString('fr-FR')} sortie${totalVisible > 1 ? 's' : ''} dans cette zone`}
               </p>
-              <p className="t-small text-text-secondary">{visible.length} lieux · zoome pour affiner</p>
+              <p className="t-small text-text-secondary">{counting ? 'On cherche les sorties autour' : `${visible.length} ${visible.length > 1 ? 'lieux' : 'lieu'} · zoome pour affiner`}</p>
             </button>
           )}
           {selected ? (
@@ -498,7 +501,7 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
               </div>
             )
           ) : visible.length === 0 ? (
-            <p className="t-body py-4 text-text-secondary">{loading ? 'Chargement…' : 'Aucun lieu dans cette zone. Dézoome ou change de filtre.'}</p>
+            <p className="t-body py-4 text-text-secondary">{loading || counting ? 'Chargement…' : 'Aucun lieu dans cette zone. Dézoome ou change de filtre.'}</p>
           ) : (
             <ul className="divide-y divide-border">
               {visible.slice(0, 60).map((v) => (

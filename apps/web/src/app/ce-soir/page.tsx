@@ -1,4 +1,5 @@
 import { AgendaView, mergeParams, type SearchParams } from '@/components/agenda/agenda-view'
+import { SoonNearMe } from '@/components/home/soon-near-me'
 import { listingMetadata } from '@/lib/seo'
 
 type Props = { searchParams: Promise<SearchParams> }
@@ -24,6 +25,8 @@ export default async function CeSoirPage({ searchParams }: Props) {
         { href: '/agenda?when=tomorrow', label: 'Et demain ?' },
         { href: '/ce-week-end', label: 'Ce week-end' },
       ]}
-    />
+    >
+      <SoonNearMe className="mt-4" />
+    </AgendaView>
   )
 }

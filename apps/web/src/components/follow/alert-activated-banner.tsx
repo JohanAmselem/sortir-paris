@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { useSitePath } from '@/lib/use-site-path'
 import { BellRing, X } from 'lucide-react'
 import { track } from '@/lib/analytics'
 import {
@@ -26,7 +26,7 @@ const clearCookie = (name: string) => {
  * page asks POST /api/follows/pending to do it.
  */
 export function AlertActivatedBanner() {
-  const pathname = usePathname()
+  const pathname = useSitePath()
   const [result, setResult] = useState<ActivatedResult | null>(null)
 
   useEffect(() => {

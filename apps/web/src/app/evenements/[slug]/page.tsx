@@ -8,6 +8,9 @@ import { SaveButton } from '@/components/events/save-button'
 import { ShareButton } from '@/components/ui/share-button'
 import { ViewTracker } from '@/components/events/view-tracker'
 import { AttendButton } from '@/components/events/attend-button'
+import { InviteButton } from '@/components/events/invite-button'
+import { KeepHint } from '@/components/events/keep-hint'
+import { LetterBlock } from '@/components/letter/letter-signup'
 import { FollowButton } from '@/components/follow/follow-button'
 import { followableFromTitle } from '@/lib/follows'
 import { safeEventSoldOut, safeGetEventArtists } from '@/lib/member/artists'
@@ -189,6 +192,8 @@ export default async function EventPage({ params }: Props) {
   const past = effectiveEnd(event) < now
   // Certaines sources gardent une sortie annulée « active » et ne le disent que dans le texte.
   const cancelled = event.status === 'cancelled' || looksCancelled(event.title, event.shortDesc)
+  // Plus revue par aucune source depuis 14 jours : la fiche reste, l'agenda ne la montre plus.
+  const unseen = !past && !cancelled && event.status === 'expired'
   const live = !past && !cancelled
   const when = formatFullWhen(event, now)
   const action = cta(event)
@@ -310,6 +315,12 @@ export default async function EventPage({ params }: Props) {
               </div>
             )}
 
+            {unseen && (
+              <p className="t-body mb-4 rounded-xl border border-border-strong bg-surface px-4 py-3 text-ink" role="status">
+                On n’a pas pu revérifier cette sortie récemment. Regarde la date auprès de l’organisateur avant de réserver.
+              </p>
+            )}
+
             {event.category && (
               <Link href={`/categories/${event.category.slug}`} className="t-micro inline-flex min-h-8 items-center text-accent hover:underline">
                 {event.category.name}
@@ -368,9 +379,13 @@ export default async function EventPage({ params }: Props) {
               </div>
             )}
             {live && (
-              <div className="mt-4">
-                <AttendButton eventId={event.id} />
-              </div>
+              <>
+                <div className="mt-4 flex flex-wrap items-start gap-2">
+                  <AttendButton eventId={event.id} />
+                  <InviteButton eventId={event.id} />
+                </div>
+                <KeepHint className="mt-3" />
+              </>
             )}
 
             {text && (
@@ -465,6 +480,8 @@ export default async function EventPage({ params }: Props) {
             <EventRail events={similarEvents} now={now} className="mt-4" />
           </section>
         )}
+
+        <LetterBlock source="fiche" className="mx-4 mt-14" />
       </article>
 
       {live && <BookingBar eventId={event.id} href={action.href} label={action.label} detail={bookingDetail} source={event.source} />}

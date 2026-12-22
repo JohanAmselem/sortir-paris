@@ -19,8 +19,8 @@ test('accueil : « Ce soir à Paris », les pastilles changent Notre choix en pl
   const errors = watchErrors(page)
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: /ce soir à paris/i })).toBeVisible()
-  await page.getByRole('button', { name: 'Ce week-end' }).click()
-  await expect(page.getByRole('button', { name: 'Ce week-end' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Week-end' }).click()
+  await expect(page.getByRole('button', { name: 'Week-end' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('heading', { level: 1, name: /ce week-end à paris/i })).toBeVisible()
   await noHorizontalScroll(page)
   expect(errors).toEqual([])
@@ -32,7 +32,7 @@ test('la recherche comprend les dates', async ({ page }) => {
   await expect(page.getByRole('link', { name: /mars 2027/ }).first()).toBeVisible()
 })
 
-for (const path of ['/agenda', '/agenda/2027-03', '/agenda/2027-03/concerts', '/ce-soir', '/ce-week-end', '/gratuit', '/categories/concerts', '/paris/11e', '/lieux', '/mes-sorties']) {
+for (const path of ['/agenda', '/agenda/2027-03', '/agenda/2027-03/concerts', '/ce-soir', '/ce-week-end', '/gratuit', '/categories/concerts', '/paris/11e', '/lieux', '/mes-sorties', '/newsletter']) {
   test(`page ${path}`, async ({ page }) => {
     const errors = watchErrors(page)
     const res = await page.goto(path)
@@ -45,7 +45,7 @@ for (const path of ['/agenda', '/agenda/2027-03', '/agenda/2027-03/concerts', '/
 
 test('les filtres de l’Agenda passent dans l’adresse', async ({ page }) => {
   await page.goto('/agenda')
-  await page.getByText('Prix', { exact: true }).click()
+  await page.getByText('Filtres', { exact: true }).first().click()
   await page.getByRole('link', { name: 'Gratuit', exact: true }).click()
   await expect(page).toHaveURL(/free=1/)
 })
@@ -53,7 +53,7 @@ test('les filtres de l’Agenda passent dans l’adresse', async ({ page }) => {
 test('fiche : un seul bouton principal, données structurées', async ({ page }) => {
   const errors = watchErrors(page)
   await page.goto('/ce-week-end')
-  await page.locator('article h3 a').first().click()
+  await page.locator('article h3 a:visible').first().click()
   await expect(page).toHaveURL(/\/evenements\//)
   await expect(page.locator('h1')).toBeVisible()
   const ld = await page.locator('script[type="application/ld+json"]').allTextContents()
@@ -97,4 +97,23 @@ test('sitemaps et robots', async ({ request }) => {
   const ev = await request.get('/sitemap-events.xml')
   expect(ev.status()).toBe(200)
   expect(await ev.text()).toContain('/evenements/')
+})
+
+test('lieux : recherche et quartier', async ({ page }) => {
+  await page.goto('/lieux?q=cigale')
+  await expect(page.getByRole('link', { name: /la cigale/i }).first()).toBeVisible()
+  await page.goto('/lieux?arr=18e')
+  await expect(page.getByRole('link', { name: /18e/ }).first()).toBeVisible()
+})
+
+test('lettre : les goûts se cochent, un lien périmé le dit clairement', async ({ page }) => {
+  const errors = watchErrors(page)
+  await page.goto('/newsletter')
+  const concerts = page.getByRole('button', { name: 'Concerts', exact: true })
+  await concerts.click()
+  await expect(concerts).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: /jazz/i })).toBeVisible()
+  await page.goto('/newsletter/gerer?token=' + '0'.repeat(64))
+  await expect(page.locator('h1')).toBeVisible()
+  expect(errors).toEqual([])
 })

@@ -376,78 +376,6 @@ def titles_equivalent(a: dict, b: dict, inclusion: bool = True) -> bool:
     return len("".join(meaningful)) >= min_chars
 
 
-# ── même artiste, même salle, même heure, titres de spectacle différents ──
-# « Gus : Givré » (sortiraparis) / « Gus Illusionniste » (Ticketmaster), « La Grande Sophie :
-# Tous les jours, Suzanne » / « La Grande Sophie », « Les Accents et Andreas Scholl » /
-# « Andreas Scholl, contre-ténor » : aucun titre ne contient l'autre, mais la même tête
-# d'affiche ne joue pas deux spectacles à la même heure dans la même salle.
-ARTIST_SLOT_MINUTES = 15
-# La tête d'affiche d'un titre s'arrête à ces séparateurs.
-_HEAD_SPLIT_RE = re.compile(r"\s*[:|•–—]\s*|\s+-\s+|,\s+|\s+(?:dans|@)\s+", re.I)
-# Une tête faite de ces mots désigne un cycle, un répertoire ou une fête, pas un artiste :
-# deux salles d'un même lieu peuvent les programmer à la même heure.
-SERIES_HEAD_WORDS = {
-    "festival", "cycle", "saison", "saisons", "quatre", "rencontres", "concert", "concerts", "soiree",
-    "semaine", "week", "weekend", "biennale", "printemps", "ete", "automne", "hiver", "nouvel", "an",
-    "reveillon", "christmas", "halloween", "tribute", "symphonique", "symphony", "scenes", "scene",
-    "plateau", "tremplin", "academie", "academy", "conservatoire", "masterclasses", "nouveaux",
-    "nouvelles", "jeunes", "talents", "tournoi", "championnat", "match", "salon", "forum", "marathon",
-    "journees", "trophee", "coupe", "prix", "concours", "finale", "cabaret", "comedy", "ladies", "night",
-}
-_PACK_RE = re.compile(r"\b(?:pack|forfait|pass|abonnement)\b", re.I)
-# Les cinémas ont plusieurs écrans et des titres proches ; leurs ateliers et ciné-contes ne
-# sont pas la séance.
-_NO_ARTIST_RULE_SOURCES = {"allocine", "cinematheque", "forumdesimages"}
-
-
-def _head_tokens(row: dict) -> tuple:
-    """Mots de la tête d'affiche (« Gus : Givré » → ("gus",)), () si elle n'est pas parlante."""
-    h = row.get("_head")
-    if h is None:
-        _prepare(row)
-        shown = clean_display_title(row.get("title"), source=row.get("source"),
-                                    venue_names=[row.get("venue_name"), row.get("venue_own_name")])
-        first = _HEAD_SPLIT_RE.split(shown or "", maxsplit=1)[0]
-        h = tuple(dedup_title(first).split()) if first.strip() else ()
-        if set(h) & (SERIES_HEAD_WORDS | DERIVED_ACTIVITY_WORDS) or h != row["_tok"][:len(h)]:
-            h = ()
-        row["_head"] = h
-    return h
-
-
-def same_artist_slot(a: dict, b: dict) -> bool:
-    """Même salle, même heure de début et même tête d'affiche, avec des titres différents.
-    - tête d'au moins deux mots distinctifs : retrouvée en mots entiers dans l'autre titre ;
-    - tête d'un seul mot distinctif (« Gus ») : l'autre titre commence par elle.
-    Heures connues des deux côtés, à 15 min près, même fiche de lieu canonique."""
-    if a.get("source") in _NO_ARTIST_RULE_SOURCES or b.get("source") in _NO_ARTIST_RULE_SOURCES:
-        return False
-    va, vb = a.get("canonical_venue"), b.get("canonical_venue")
-    if not va or va != vb:
-        return False
-    if not (single_day(a) and single_day(b) and time_known(a) and time_known(b)):
-        return False
-    gap = _minutes_apart(a, b)
-    if gap is None or gap > ARTIST_SLOT_MINUTES:
-        return False
-    _prepare(a)
-    _prepare(b)
-    if (set(a["_tok"]) ^ set(b["_tok"])) & DERIVED_ACTIVITY_WORDS:
-        return False
-    if any(_PACK_RE.search(r.get("title") or "") for r in (a, b)):
-        return False  # « X | Pack deux spectacles en un » n'est pas l'un des deux spectacles
-    venue_words = a["_vw"] | b["_vw"]
-    for x, y in ((a, b), (b, a)):
-        head = _head_tokens(x)
-        meaningful = [w for w in head if len(w) >= 3 and not w.isdigit()
-                      and w not in GENERIC_TITLE_WORDS and w not in venue_words]
-        if len(meaningful) >= 2 and _contains(head, y["_tok"]):
-            return True
-        if len(meaningful) == 1 and y["_tok"][:len(head)] == head:
-            return True
-    return False
-
-
 def same_source_duplicate(a: dict, b: dict) -> bool:
     """Une même source qui liste deux fois le même concert (billet + « Prestation » VIP)."""
     if a.get("source") != b.get("source") or a.get("source") not in SAME_SOURCE_DUP_SOURCES:
@@ -467,7 +395,7 @@ def is_duplicate(a: dict, b: dict) -> bool:
     if not dates_match(a, b) or not times_compatible(a, b):
         return False
     if venues_match(a, b):
-        if titles_equivalent(a, b, inclusion=False) or same_artist_slot(a, b):
+        if titles_equivalent(a, b, inclusion=False):
             return True
         return titles_equivalent(a, b, inclusion=True) and same_venue(a, b)
     if nearby_same_place(a, b):
@@ -744,38 +672,6 @@ WHERE c.id = %(canonical)s AND d.id = %(dup)s
 """
 
 
-# FILL_SQL n'agit qu'au moment du rattachement. Un prix, une image ou une catégorie appris
-# plus tard par un doublon déjà rattaché complètent aussi la fiche affichée ; la collecte
-# de la fiche ne les efface pas (UPDATE_SQL garde l'ancienne valeur quand la nouvelle manque).
-# Le « gratuit » d'un doublon non officiel n'est pas repris (faux « gratuit », cf. 0005).
-REFILL_SQL = """
-UPDATE events c SET
-    image_url    = COALESCE(c.image_url, x.image_url),
-    category_id  = COALESCE(c.category_id, x.category_id),
-    price_min    = CASE WHEN c.price_status = 'unknown' AND x.price_max > 0 THEN x.price_min ELSE c.price_min END,
-    price_max    = CASE WHEN c.price_status = 'unknown' AND x.price_max > 0 THEN x.price_max ELSE c.price_max END,
-    is_free      = CASE WHEN c.price_status = 'unknown' AND x.price_max > 0 THEN false ELSE c.is_free END,
-    price_status = CASE WHEN c.price_status = 'unknown' AND x.price_max > 0 THEN 'paid' ELSE c.price_status END,
-    updated_at   = now()
-FROM (
-    SELECT d.canonical_event_id AS id,
-           (array_agg(d.image_url ORDER BY d.quality_score DESC, d.id) FILTER (WHERE d.image_url IS NOT NULL))[1] AS image_url,
-           (array_agg(d.category_id ORDER BY d.quality_score DESC, d.id) FILTER (WHERE d.category_id IS NOT NULL))[1] AS category_id,
-           (array_agg(d.price_min ORDER BY d.quality_score DESC, d.id) FILTER (WHERE d.price_status = 'paid' AND d.price_max > 0))[1] AS price_min,
-           (array_agg(d.price_max ORDER BY d.quality_score DESC, d.id) FILTER (WHERE d.price_status = 'paid' AND d.price_max > 0))[1] AS price_max
-    FROM events d
-    WHERE d.canonical_event_id IS NOT NULL AND d.status IN ('active', 'draft')
-    GROUP BY 1
-) x
-WHERE c.id = x.id
-  AND c.status IN ('active', 'draft')
-  AND coalesce(c.end_date, c.start_date) >= now() - interval '6 hours'
-  AND ((c.image_url IS NULL AND x.image_url IS NOT NULL)
-       OR (c.category_id IS NULL AND x.category_id IS NOT NULL)
-       OR (c.price_status = 'unknown' AND x.price_max > 0))
-"""
-
-
 MARK_SQL = "UPDATE events SET canonical_event_id = %(canonical)s, updated_at = now() WHERE id = %(dup)s AND id <> %(canonical)s"
 # rows that pointed at the (now) duplicate follow it to the canonical
 FOLLOW_SQL = "UPDATE events SET canonical_event_id = %(canonical)s WHERE canonical_event_id = %(dup)s"
@@ -847,11 +743,8 @@ def run_dedup(conn) -> int:
             except Exception as e:
                 cur.execute("ROLLBACK TO SAVEPOINT dedup")
                 print(f"  [dedup] {p['dup']} → {p['canonical']} failed: {e}")
-    cur.execute(REFILL_SQL)
-    refilled = cur.rowcount
     conn.commit()
     cur.close()
     print(f"[dedup] {released} doublons libérés (fiche canonique plus vivante), "
-          f"{len(rows)} live events scanned, {marked} marked as duplicates, "
-          f"{refilled} fiches complétées par leurs doublons")
+          f"{len(rows)} live events scanned, {marked} marked as duplicates")
     return marked

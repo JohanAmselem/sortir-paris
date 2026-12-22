@@ -1,4 +1,3 @@
-import { sql } from 'drizzle-orm'
 import { pgTable, uuid, text, boolean, integer, smallint, timestamp } from 'drizzle-orm/pg-core'
 
 export const users = pgTable('users', {
@@ -23,9 +22,6 @@ export const userPreferences = pgTable('user_preferences', {
   zones: text('zones').array().default([]).notNull(),
   ambiances: text('ambiances').array().default([]).notNull(), // ambiance slugs
   prefFree: boolean('pref_free').default(false).notNull(),
-  /** Music styles (lib/tastes.ts) and budget: 'any' | '20' | 'free'. */
-  genres: text('genres').array().default([]).notNull(),
-  budget: text('budget').default('any').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 })
 
@@ -38,20 +34,4 @@ export const newsletterSubscribers = pgTable('newsletter_subscribers', {
   source: text('source'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
-  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
-  categories: text('categories').array().default([]).notNull(),
-  genres: text('genres').array().default([]).notNull(),
-  family: boolean('family').default(false).notNull(),
-  zones: text('zones').array().default([]).notNull(),
-  budget: text('budget').default('any').notNull(),
-  consentAt: timestamp('consent_at', { withTimezone: true }),
-  consentText: text('consent_text'),
-  pausedUntil: timestamp('paused_until', { withTimezone: true }),
-  /** 'member' | 'bounce' | 'complaint' */
-  stoppedReason: text('stopped_reason'),
-  stoppedAt: timestamp('stopped_at', { withTimezone: true }),
-  /** Secret link in every letter: tastes, pause, unsubscribe without a password. */
-  manageToken: text('manage_token')
-    .default(sql`(replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''))`)
-    .notNull(),
 })

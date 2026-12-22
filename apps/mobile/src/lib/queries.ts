@@ -1,21 +1,13 @@
 /**
  * Accès aux données de l'appli (TanStack Query). Clés : [famille, …paramètres].
- * Les familles 'home2', 'meta', 'event', 'venue', 'me', 'for-you', 'deadlines' sont gardées
+ * Les familles 'home2', 'meta', 'event', 'venue', 'me' sont gardées
  * hors-ligne (lib/query.tsx).
  */
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
-import { tastesToParams } from '@/shared'
 import type {
   AgendaResponse,
   CardEvent,
-  DeadlinesResponse,
-  ForYouResponse,
-  InviteResponse,
-  InvitesResponse,
-  LetterResponse,
-  SoonResponse,
-  Tastes,
   EventPage,
   HomeV2Response,
   HomeWhen,
@@ -25,11 +17,10 @@ import type {
   VenueResponse,
   WorkResponse,
 } from '@/shared'
-import { api, ApiError, errorMessage } from './api'
+import { api, ApiError } from './api'
 import { showToast } from './toast'
 import { useSession } from './auth'
-import { firstTime, saveLocalTastes, toggleLocalSave, useLocalState } from './local-store'
-import { pushRegistered } from './push'
+import { toggleLocalSave, useLocalState } from './local-store'
 import { track } from './analytics'
 import type {
   ArtistDate,
@@ -79,43 +70,6 @@ export function useAgenda(params: string) {
     placeholderData: keepPreviousData,
   })
 }
-
-/** Ce qui ferme bientôt, et les grandes dates dont la billetterie ouvre. */
-export const useDeadlines = () =>
-  useQuery({ queryKey: ['deadlines'], queryFn: () => api<DeadlinesResponse>('/api/v2/deadlines'), staleTime: 30 * 60_000, retry: false })
-
-/**
- * Le serveur connaît-il les nouveautés (goûts, lettre, invitations, agenda) ?
- * Tant qu'il ne répond pas, l'appli ne montre aucun de ces boutons.
- */
-export const useNewServer = () => useDeadlines().data != null
-
-/**
- * « Pour toi » : goûts du compte (sans paramètre) ou goûts du téléphone. Des
- * goûts encore sur le téléphone passent toujours devant : ce sont les derniers choisis.
- */
-export function useForYou() {
-  const session = useSession()
-  const tastes = useLocalState((s) => s.tastes)
-  const params = tastes ? tastesToParams(tastes).toString() : ''
-  return useQuery({
-    queryKey: ['for-you', session?.user.id ?? 'anon', params],
-    queryFn: () => api<ForYouResponse>(`/api/v2/for-you${params ? `?${params}` : ''}`),
-    enabled: !!session || !!params,
-    staleTime: 10 * 60_000,
-    retry: false,
-  })
-}
-
-/** Commence dans les 2 heures, autour de soi. */
-export const useSoon = (coords: { lat: number; lng: number } | null) =>
-  useQuery({
-    queryKey: ['soon', coords ? `${coords.lat.toFixed(3)},${coords.lng.toFixed(3)}` : null],
-    queryFn: () => api<SoonResponse>(`/api/v2/soon?lat=${coords!.lat.toFixed(4)}&lng=${coords!.lng.toFixed(4)}`),
-    enabled: !!coords,
-    staleTime: 5 * 60_000,
-    retry: false,
-  })
 
 export const useEvent = (slug: string) =>
   useQuery({ queryKey: ['event', slug], queryFn: () => api<EventResponse>(`/api/v1/events/${encodeURIComponent(slug)}`), enabled: !!slug })
@@ -199,61 +153,6 @@ export const useArtistDates = (key: string | undefined) =>
     enabled: !!key,
   })
 
-// ── Goûts, lettre, invitations, agenda du membre ─────────────────────────
-
-export const useLetter = () => {
-  const session = useSession()
-  return useQuery({ queryKey: ['letter', session?.user.id], queryFn: () => api<LetterResponse>('/api/v2/letter'), enabled: !!session, retry: false })
-}
-
-/** Lettre du compte : `subscribe: true` est l'accord donné par l'interrupteur. */
-export function useUpdateLetter() {
-  const session = useSession()
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: { tastes?: Tastes; subscribe?: boolean }) => {
-      if (body.subscribe != null) track('letter', { subscribe: body.subscribe, origin: 'app' })
-      return api<LetterResponse>('/api/v2/letter', { method: 'PUT', body })
-    },
-    onSuccess: (data) => qc.setQueryData(['letter', session?.user.id], data),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['letter'] }),
-  })
-}
-
-/** Goûts : dans le compte si on est connecté, sinon (ou si le serveur ne répond pas) sur le téléphone. */
-export function useSaveTastes() {
-  const session = useSession()
-  const qc = useQueryClient()
-  const letter = useUpdateLetter()
-  return async (tastes: Tastes) => {
-    track('tastes_saved', { categories: tastes.categories.length, genres: tastes.genres.length, zones: tastes.zones.length, family: tastes.family, budget: tastes.budget })
-    saveLocalTastes(tastes)
-    if (session) {
-      try {
-        await letter.mutateAsync({ tastes })
-        saveLocalTastes(null)
-      } catch {
-        // Gardés sur le téléphone : « Pour toi » les utilise, la prochaine connexion les reprend.
-      }
-    }
-    void qc.invalidateQueries({ queryKey: ['for-you'] })
-  }
-}
-
-export const useInvites = () => {
-  const session = useSession()
-  return useQuery({ queryKey: ['invites', session?.user.id], queryFn: () => api<InvitesResponse>('/api/v2/invites'), enabled: !!session, staleTime: 60_000, retry: false })
-}
-
-export function useCreateInvite() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (eventId: string) => api<InviteResponse>('/api/v2/invites', { method: 'POST', body: { eventId } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['invites'] }),
-    onError: (err) => showToast(errorMessage(err)),
-  })
-}
-
 // ── Garder (avec ou sans compte) ────────────────────────────────────────
 
 /** Ids gardés : ceux du compte si connecté, sinon ceux du téléphone. */
@@ -290,9 +189,6 @@ export function useToggleSave() {
       }
       return { prev, key }
     },
-    onSuccess: (_data, { saved }) => {
-      if (saved && firstTime('keepExplained')) showToast('Gardée : retrouve-la dans « Mes sorties », même sans réseau.', 5000)
-    },
     onError: (err, { saved }, ctx) => {
       if (ctx?.prev) qc.setQueryData(ctx.key, ctx.prev)
       showToast(err instanceof ApiError && err.status === 0 ? 'Pas de connexion : réessaie quand tu as du réseau.' : saved ? 'La sortie n’a pas pu être gardée.' : 'La sortie n’a pas pu être retirée.')
@@ -307,25 +203,12 @@ export function useToggleSave() {
 
 export function useToggleAttend(eventId: string) {
   const qc = useQueryClient()
-  const alerts = useMe().data?.alerts
   return useMutation({
     mutationFn: (attending: boolean) => {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
       track('attend', { attending })
       return api<{ attending: boolean } & GamificationResult>('/api/attendance', { method: 'POST', body: { eventId, attending } })
     },
-    onSuccess: async (_data, attending) => {
-      if (!attending || !firstTime('attendExplained')) return
-      // On ne promet le rappel que s'il peut vraiment partir.
-      const reachable = !!alerts?.notifyReminder && (alerts.emailEnabled || (alerts.pushEnabled && (await pushRegistered())))
-      showToast(
-        reachable
-          ? 'C’est noté dans « Mes sorties » : on te le rappelle la veille.'
-          : 'C’est noté dans « Mes sorties ». Pour un rappel la veille, active tes alertes dans les réglages.',
-        6000
-      )
-    },
-    onError: (err) => showToast(errorMessage(err)),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['attendance', eventId] })
       qc.invalidateQueries({ queryKey: ['me'] })

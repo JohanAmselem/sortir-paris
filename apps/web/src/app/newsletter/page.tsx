@@ -1,47 +1,69 @@
 import type { Metadata } from 'next'
 import { EventRail, SectionHeader } from '@/components/events/blocks'
-import { LetterSignup } from '@/components/letter/letter-signup'
 import { bucketNow, diversify, safeQueryEvents } from '@/lib/events/query'
+import { AlertsPromoCard } from '@/components/follow/alerts-promo-card'
+import { NewsletterForm } from './newsletter-form'
 
 export const revalidate = 3600
 
 export const metadata: Metadata = {
-  title: 'La lettre Paname : tes sorties à Paris, chaque jeudi',
-  description: 'Dis ce que tu aimes et reçois chaque jeudi tes sorties à Paris : la semaine, les semaines à venir et les grandes dates à réserver tôt. Gratuit.',
+  title: 'La lettre hebdo : les meilleures sorties à Paris',
+  description:
+    'Chaque semaine, une sélection courte des meilleures sorties à Paris : concerts, expos, spectacles et bons plans gratuits. Sans spam.',
   alternates: { canonical: '/newsletter' },
 }
 
-const CONFIRMATION: Record<string, { ok: boolean; text: string }> = {
-  ok: { ok: true, text: 'C’est confirmé, bienvenue ! Ta première lettre arrive jeudi.' },
-  invalide: { ok: false, text: 'Ce lien de confirmation n’est plus valable. Si tu n’es pas encore inscrit, recommence ci-dessous.' },
-  erreur: { ok: false, text: 'La confirmation n’a pas abouti. Réessaie dans un instant.' },
+const CONFIRMATION: Record<string, { tone: 'ok' | 'ko'; text: string }> = {
+  ok: { tone: 'ok', text: 'C’est confirmé, bienvenue ! Première lettre très bientôt.' },
+  invalide: { tone: 'ko', text: 'Ce lien de confirmation n’est plus valide. Réinscris-toi ci-dessous si besoin.' },
+  erreur: { tone: 'ko', text: 'La confirmation n’a pas abouti. Réessaie dans un instant.' },
 }
 
-export default async function NewsletterPage({ searchParams }: { searchParams: Promise<{ confirmation?: string | string[] }> }) {
+export default async function NewsletterPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ confirmation?: string | string[] }>
+}) {
   const sp = await searchParams
   const key = Array.isArray(sp.confirmation) ? sp.confirmation[0] : sp.confirmation
   const confirmation = key ? CONFIRMATION[key] : undefined
   const now = bucketNow()
-  const preview = await safeQueryEvents({ when: 'week', withImage: true, oneOffOnly: true, excludeCategories: ['cinema'], limit: 24 })
+  const preview = await safeQueryEvents({ when: 'week', withImage: true, oneOffOnly: true, limit: 24 })
 
   return (
-    <div className="px-4 pb-16 pt-8 sm:pt-12">
-      <section className="mx-auto max-w-2xl">
-        <h1 className="t-display text-ink">La lettre Paname</h1>
-        <p className="t-body mt-3 text-text-secondary">
-          Dis ce que tu aimes. Chaque jeudi, tu reçois tes sorties de la semaine, celles des semaines à venir et les grandes dates à réserver tôt.
+    <div className="px-4 pb-16 pt-10 sm:pt-14">
+      <section className="mx-auto max-w-2xl text-center">
+        <p className="t-micro font-semibold text-accent">La lettre</p>
+        <h1 className="t-display mt-2 text-ink">Le meilleur de Paris, une fois par semaine.</h1>
+        <p className="t-body mx-auto mt-4 max-w-lg leading-relaxed text-text-secondary">
+          Une sélection courte : les sorties à ne pas rater, les bons plans gratuits et les expos qui ferment bientôt. Pas de
+          spam.
         </p>
         {confirmation && (
-          <p role="status" className={`t-body mt-6 rounded-xl p-4 font-semibold ${confirmation.ok ? 'bg-accent-soft text-accent' : 'bg-neon-soft text-ink'}`}>
+          <p
+            role="status"
+            className={
+              confirmation.tone === 'ok'
+                ? 't-body mx-auto mt-6 max-w-lg rounded-xl bg-accent-soft p-4 font-semibold text-accent'
+                : 't-body mx-auto mt-6 max-w-lg rounded-xl bg-neon-soft p-4 font-semibold text-ink'
+            }
+          >
             {confirmation.text}
           </p>
         )}
-        {!confirmation?.ok && <LetterSignup source="page" className="mt-8" />}
+        <NewsletterForm className="mx-auto mt-8 max-w-lg text-left" />
+        <p className="t-small mt-3 text-text-muted">Ton adresse ne sert qu’à t’envoyer la lettre.</p>
+        <AlertsPromoCard
+          member={false}
+          className="mx-auto mt-10 max-w-lg text-left"
+          title="Et pour tes artistes ?"
+          text="Les alertes concerts te préviennent dès qu’ils annoncent une date à Paris. Gratuit, en plus de la lettre."
+        />
       </section>
 
       {!preview.error && preview.events.length > 0 && (
         <section aria-labelledby="preview-title" className="pt-16">
-          <SectionHeader id="preview-title" title="Cette semaine à Paris" />
+          <SectionHeader id="preview-title" title="Cette semaine, on aurait parlé de…" />
           <EventRail events={diversify(preview.events, 8)} now={now} className="mt-5" />
         </section>
       )}

@@ -189,12 +189,15 @@ input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appe
   animation: shimmer 1.8s linear infinite;
 }
 
-/* Fond plein : translucide, le texte de la page passait à travers. */
-.glass { background: var(--color-paper); }
+.glass {
+  background: rgb(12 11 17 / 0.86);
+  backdrop-filter: saturate(1.4) blur(12px);
+  -webkit-backdrop-filter: saturate(1.4) blur(12px);
+}
 
 /* Kept for legacy pages; renders as a solid accent (no gradient text). */
 .gradient-text { color: var(--color-accent); }
-.glass-dark { background: var(--color-surface-dark); }
+.glass-dark { background: rgb(12 11 17 / 0.92); }
 
 .safe-area-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
 

@@ -374,110 +374,6 @@ def sortiraparis_title(title: Optional[str], venue_names=()) -> str:
     return t
 
 
-# ─────────────────── titres d'article référencés (R11, 22/12/2026) ───────────────────
-# « Gus : Givré au Casino de Paris en décembre 2026 » → « Gus : Givré »,
-# « ABBA GOLD à la Salle Pleyel à Paris en mars 2027 » → « ABBA GOLD ».
-_FULL_MONTHS = (r"janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|"
-                r"d[ée]cembre")
-_WHEN = rf"(?:en|dès|jusqu['’]en|d[ée]but|fin|courant)\s+(?:(?:{_FULL_MONTHS})\s+)?20\d{{2}}"
-# le segment « … en décembre 2026 » : en fin de titre, ou suivi de « : … » / « , … » (article)
-_SEO_WHEN_RE = re.compile(rf"\s+{_WHEN}(?=\s*(?:$|[!.]\s*$|\s:\s|,\s))", re.I)
-_SEO_PLACE_RE = re.compile(r"\s+(?:à\s+la|à\s+l['’]\s*|au|aux|à|sur\s+la|sur\s+les|sur)\s*(?P<place>[^:,]{2,70})$", re.I)
-_SEO_CITY_RE = re.compile(r"\s+à\s+(?:nouveau\s+à\s+)?paris(?:[\s-]bercy)?$|\s+à\s+bercy$", re.I)
-_SEO_VERB_RE = re.compile(
-    r"\s*,?\s+(?:(?:est\s+)?de\s+retour|revient|reprend|d[ée]barque|s['’]installe|s['’]invite|arrive|se\s+joue|"
-    r"à\s+(?:voir|d[ée]couvrir)|prolong[ée]e?s?|pr[ée]sent[ée]e?s?|en\s+concert|en\s+spectacle|en\s+tourn[ée]e)$", re.I)
-# Ce qui reste ne doit pas finir en suspens (« … au cœur d'une exposition ») ni être une phrase.
-_SEO_DANGLING_RE = re.compile(
-    r"(?:\b(?:une?|des|les?|la|de|du|d['’]une?|et|avec|pour|exposition|expo|annonc[ée]e?s?|jou[ée]e?s?|concerts?|"
-    r"soir[ée]es?|spectacles?|billets?|dates?)|:)$", re.I)
-_SEO_SENTENCE_RE = re.compile(r"\b(?:fête|fêtent|mise\s+en\s+vente|quels?|quelles?|jou[ée]e?s|donne|donnent|annonc\w+|pr[ée]vus?|dates)\b", re.I)
-
-
-def strip_seo_tail(title: Optional[str], venue_names=()) -> str:
-    """Retire « … [à <lieu>] [à Paris] en <mois> <année> » d'un titre d'article. Le lieu doit
-    être celui de la fiche (ou « Paris », « Bercy ») ; sinon, ou si ce qui reste n'est pas
-    un nom plausible, le titre est rendu tel quel."""
-    t = (title or "").strip()
-    names = [n for n in (venue_names or []) if n]
-    m = _SEO_WHEN_RE.search(t)
-    if not m:
-        return t
-    head, rest = t[:m.start()].rstrip(), t[m.end():].strip(" !.")
-    # « revient en décembre 2026 à Paris » n'arrive pas ici : le mois doit finir le segment
-    placed = False
-    for _ in range(3):
-        new = _SEO_CITY_RE.sub("", head).rstrip(" ,")
-        if new == head:
-            p = _SEO_PLACE_RE.search(head)
-            # la préposition la plus à droite qui introduit bien le lieu de la fiche
-            while p and not _looks_like_venue(p.group("place"), names):
-                p = _SEO_PLACE_RE.search(head, p.start() + 2)
-            if p:
-                new = head[:p.start()].rstrip(" ,")
-        if new == head:
-            break
-        head, placed = new, True
-    if not placed:
-        return t
-    head = _tidy(_SEO_VERB_RE.sub("", head))
-    letters = [c for c in head if c.isalnum()]
-    if (len(letters) < 2 or not _balanced(head) or _SEO_DANGLING_RE.search(head) or _SEO_SENTENCE_RE.search(head)
-            or _SAP_QUESTION_RE.match(head) or _looks_like_venue(head, names)
-            or unidecode(head).lower() in {unidecode(w) for w in _GENERIC_HEADS}):
-        return t
-    return head
-
-
-# ─────────────────── noms de lieux tout en capitales ───────────────────
-# « THEATRE DES VARIETES » → « Théâtre des Variétés ». Les accents perdus des mots
-# courants sont remis ; un nom propre inconnu garde ses lettres.
-_VENUE_ACCENTS = {
-    "theatre": "théâtre", "theatres": "théâtres", "eglise": "église", "cathedrale": "cathédrale",
-    "comedie": "comédie", "opera": "opéra", "musee": "musée", "cite": "cité", "elysee": "élysée",
-    "elysees": "élysées", "congres": "congrès", "varietes": "variétés",
-    "nouveautes": "nouveautés", "etoile": "étoile", "etoiles": "étoiles", "phenix": "phénix",
-    "lumiere": "lumière", "grevin": "grévin", "ile": "île", "oeuvre": "œuvre", "eve": "ève",
-    "michodiere": "michodière", "pepiniere": "pépinière", "metropole": "métropole", "trinite": "trinité",
-    "prevert": "prévert", "moliere": "molière", "scene": "scène", "scenes": "scènes", "americaine": "américaine",
-    "lutherienne": "luthérienne", "ephrem": "éphrem", "embarcadere": "embarcadère", "plenitude": "plénitude",
-    "anes": "ânes", "odeon": "odéon", "armee": "armée", "cafe": "café", "ecole": "école", "hotel": "hôtel",
-    "chateau": "château", "bibliotheque": "bibliothèque", "mediatheque": "médiathèque", "cinema": "cinéma",
-    "hebertot": "hébertot", "bergere": "bergère", "dome": "dôme", "gaite": "gaîté", "vendome": "vendôme",
-    "chatelet": "châtelet", "athenee": "athénée", "ephemere": "éphémère", "epee": "épée", "pathe": "pathé",
-    "europeen": "européen", "experimentale": "expérimentale", "prive": "privé",
-}
-_VENUE_ACRONYMS = {"ECUJE", "AGECA", "IRCAM", "KADIST", "UNESCO", "UNRPA", "TEP", "MPAA", "MAC", "MJC", "FGO",
-                   "CWB", "BNF", "ENS", "ESCP", "HEC", "PM", "POC", "BO", "SOMA", "ESMOD", "FIAP", "INHA", "MGEN", "ATRT", "TLM", "BULAC", "INALCO", "ADAGP", "RVCA"}
-
-
-def venue_display_name(name: Optional[str]) -> Optional[str]:
-    """Nom de lieu lisible quand il est écrit tout en capitales ; sinon inchangé
-    (« Le BAL », « Le CENTQUATRE-PARIS » et « RueWATT » sont des graphies voulues)."""
-    if not name or any(c.islower() for c in name) or not _is_mostly_upper(name):
-        return name
-    text = re.sub(r"\bTH\.\s*(?=[A-Z])", "THEATRE ", name.strip())
-    words = _WORD_RE.findall(text)
-    if len(words) == 1 and (words[0] in _VENUE_ACRONYMS or (
-            len(words[0]) <= 6 and words[0].lower() not in _VENUE_ACCENTS and words[0] != "BOBINO")):
-        return name  # sigle ou marque possible (« KADIST », « FVTVR ») : dans le doute, inchangé
-    cased = smart_title_case(text) or text
-
-    def fix(m):
-        w = m.group(0)
-        if w.upper() in _VENUE_ACRONYMS:
-            return w.upper()
-        acc = _VENUE_ACCENTS.get(w.lower())
-        if not acc:
-            return w
-        return acc[:1].upper() + acc[1:] if w[:1].isupper() else acc
-
-    out = re.sub(r"[^\W\d_]+", fix, cased)
-    out = re.sub(r"\b(\d+)EME\b", r"\1ème", out)
-    out = re.sub(r"(?<=\w )a(?= \w)", "à", out)  # « LE SOLO A PARIS » → « Le Solo à Paris »
-    return re.sub(r"(?<=Théâtre )l(?=(?:e|a|es) [^\W\d_])", "L", out)  # « Théâtre La Pépinière »
-
-
 def clean_display_title(title: Optional[str], *, source: Optional[str] = None,
                         venue_names=()) -> str:
     """Nettoyage d'affichage à la collecte (après title_flags, strip_date_affixes et la
@@ -490,8 +386,6 @@ def clean_display_title(title: Optional[str], *, source: Optional[str] = None,
         t = strip_prestation_prefix(t)
     if source == "sortiraparis":
         t = sortiraparis_title(t, venue_names)
-        if not is_editorial_article(t):
-            t = strip_seo_tail(t, venue_names)
     t = strip_venue_suffix(t, venue_names)
     return t
 

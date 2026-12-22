@@ -13,8 +13,6 @@ Exit code 1 when:
   - a key source (paris_opendata, openagenda) returns 0 events,
   - a source drops > 60 % vs its last successful run (when that run had ≥ 20 events),
   - a source crashes before producing anything,
-  - an enabled source had no successful run for 3 days (--post; known blocked sites are only listed),
-  - more than 25 % of the live catalogue has not been seen again for 14 days (--post, nothing is hidden),
   - a --post step fails.
 """
 
@@ -40,7 +38,6 @@ from utils.series import collapse_series  # noqa: E402
 
 DROP_THRESHOLD = 0.6
 DROP_MIN_PREVIOUS = 20
-SILENT_DAYS = 3
 
 
 def collect(spec) -> tuple:
@@ -156,64 +153,14 @@ def run_sources(specs, dry_run: bool = False) -> list:
     return problems
 
 
-def latest_successes(conn) -> dict:
-    """DB source → last run that found events (ingestion_logs, read-only)."""
-    with conn.cursor() as cur:
-        cur.execute(
-            """SELECT source, max(finished_at) FROM ingestion_logs
-               WHERE status IN ('success', 'partial') AND events_found > 0 GROUP BY source""")
-        rows = cur.fetchall()
-    conn.rollback()
-    return dict(rows)
-
-
-def silent_sources(last_ok: dict, specs=None, now=None) -> tuple:
-    """Enabled sources without a successful run for SILENT_DAYS days → (problems, known).
-
-    `known`: sources whose site refuses us (SourceSpec.blocked) — listed for the record,
-    they do not fail the run. A source never seen in ingestion_logs (new, or its API key is
-    not configured yet) is not reported. "venues" writes one log per venue_<key>: only the
-    whole spider can be silent (a single venue between two seasons is normal)."""
-    now = now or datetime.now(timezone.utc)
-    problems, known = [], []
-    for spec in SOURCES if specs is None else specs:
-        if not spec.enabled:
-            continue
-        if spec.name == "venues":
-            dates = [d for s, d in last_ok.items() if s.startswith("venue_") and d]
-            last = max(dates) if dates else None
-        else:
-            last = last_ok.get(spec.name)
-        if last is None or (now - last).total_seconds() <= SILENT_DAYS * 86400:
-            continue
-        line = f"{spec.name}: no successful run since {last:%Y-%m-%d} ({(now - last).days} days)"
-        if spec.blocked:
-            known.append(f"{line} — {spec.blocked}")
-        else:
-            problems.append(line)
-    return problems, known
-
-
-def note_known_blocked(known: list) -> None:
-    if not known:
-        return
-    print("  Known blocked sources (not a failure):")
-    for k in known:
-        print(f"   - {k}")
-    if os.getenv("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-            f.write("### Known blocked sources\n" + "\n".join(f"- {k}" for k in known) + "\n")
-
-
 def run_post() -> list:
-    """Geocode → link venues → promote → series → dedup → stale → categories → artists → expire → purge
+    """Geocode → link venues → promote → series → dedup → categories → artists → expire → purge
     (→ Meilisearch if MEILI_SYNC=1). Each step isolated; failures reported."""
     from pipelines.artists_backfill import backfill_artists
     from pipelines.dedup import run_dedup
     from pipelines.ingest import get_db_connection
     from pipelines.maintenance import (
         expire_events,
-        mask_stale_events,
         promote_geocoded,
         purge_old_events,
         reclassify_categories,
@@ -230,8 +177,6 @@ def run_post() -> list:
         ("promote", lambda: promote_geocoded(conn)),
         ("series", lambda: reject_collapsed_series(conn)),
         ("dedup", lambda: run_dedup(conn)),
-        # after dedup (a fresh duplicate keeps its canonical visible), before expire
-        ("stale", lambda: mask_stale_events(conn)),
         ("categories", lambda: reclassify_categories(conn)),
         ("artists", lambda: backfill_artists(conn)),
         ("expire", lambda: expire_events(conn)),
@@ -250,13 +195,6 @@ def run_post() -> list:
                 pass
         finally:
             set_budget(None)
-    try:
-        silent, known = silent_sources(latest_successes(conn))
-        problems += silent
-        note_known_blocked(known)
-    except Exception as e:
-        problems.append(f"post/silent_sources: {type(e).__name__}: {e}")
-        traceback.print_exc()
     # The website no longer reads Meilisearch (search is done in Postgres).
     # The sync stays available for a future search backend: MEILI_SYNC=1.
     if os.getenv("MEILI_SYNC") == "1":

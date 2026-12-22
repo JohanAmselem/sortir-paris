@@ -1,17 +1,16 @@
+import { timingSafeEqual } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { ALERT_KINDS, type AlertKind } from '@/lib/alerts'
 import { runAlerts } from '@/lib/alerts-server'
-import { cronAuthorized } from '@/lib/cron-auth'
-import { purgeOldInvites } from '@/lib/invites'
-import { parisParts } from '@/lib/paris-time'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
-/** Une alerte ne réveille personne : rien entre 21 h et 9 h, heure de Paris. */
-const quietHours = (now: Date) => {
-  const { hour } = parisParts(now)
-  return hour < 9 || hour >= 21
+function authorized(header: string | null, secret: string | undefined): boolean {
+  if (!secret || !header) return false
+  const a = Buffer.from(header)
+  const b = Buffer.from(`Bearer ${secret}`)
+  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 /**
@@ -19,11 +18,10 @@ const quietHours = (now: Date) => {
  * the day before a « J'y vais »). Bearer CRON_SECRET.
  *   ?only=reminder|new_date|on_sale (comma-separated) — restrict the kinds
  *   ?dry=1 — what would be sent, without sending or writing anything
- * Called by GitHub Actions after each scrape, and by Vercel Cron during the day
- * (8:00, 8:30 and 16:30 UTC): what a night scrape finds leaves in the morning.
+ * Called by GitHub Actions after each scrape and every morning (reminders).
  */
 export async function POST(request: NextRequest) {
-  if (!cronAuthorized(request.headers.get('authorization'))) {
+  if (!authorized(request.headers.get('authorization'), process.env.CRON_SECRET)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   const params = request.nextUrl.searchParams
@@ -36,11 +34,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `only: ${ALERT_KINDS.join(', ')}` }, { status: 400 })
     }
   }
-  if (!dryRun && quietHours(new Date())) {
-    return NextResponse.json({ ok: true, skipped: 'quiet_hours' }, { headers: { 'Cache-Control': 'no-store' } })
-  }
   try {
-    if (!dryRun && kinds.includes('reminder')) await purgeOldInvites().catch((err) => console.error('[cron/alerts] invites purge failed', err))
     const stats = await runAlerts({ dryRun, kinds })
     console.warn('[cron/alerts]', JSON.stringify({ ...stats, preview: stats.preview?.length }))
     return NextResponse.json(stats, { headers: { 'Cache-Control': 'no-store' } })

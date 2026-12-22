@@ -1,40 +1,37 @@
 /**
- * Onglet « Sortir » (accueil 2.0, simplifié le 22/12/2026).
- *   En-tête (ce soir à Paris, une recherche, 4 pastilles visibles d'un coup) ·
- *   Ça commence bientôt (seulement « près de moi ») · Notre choix · Pour toi ·
- *   Par envie · Ce week-end · À réserver (sinon Les grosses dates) ·
- *   Bientôt fini (sinon Expos du moment) · Alertes concerts.
- * « Demain » et les autres dates sont dans l'Agenda.
+ * Onglet « Sortir » (accueil 2.0, maquette du 23/11/2026) : 6 blocs au lieu de 11.
+ *   En-tête (ce soir à Paris, une recherche, 5 pastilles) · Notre choix ·
+ *   Par envie · Ce week-end · Les grosses dates · Expos du moment · Alertes concerts.
  */
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { router, useFocusEffect } from 'expo-router'
+import { router } from 'expo-router'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
-import { Bell, ChevronRight, Sparkles, UserRound } from 'lucide-react-native'
+import { Bell, CalendarDays, LocateFixed, UserRound } from 'lucide-react-native'
 import type { CardEvent, EnvieTile, HomeWhen } from '@/shared'
-import { formatShortDay, formatTime, hasTastes, hdImageUrl } from '@/shared'
-import { useDeadlines, useForYou, useHomeV2, useLetter, useSoon } from '@/lib/queries'
-import { useAuth } from '@/lib/auth'
-import { markTastesAsked, useLocalState } from '@/lib/local-store'
+import { hdImageUrl } from '@/shared'
+import { useHomeV2 } from '@/lib/queries'
+import { useSession } from '@/lib/auth'
 import { locate, locateMessage, type Coords } from '@/lib/location'
 import { errorMessage } from '@/lib/api'
 import { showToast } from '@/lib/toast'
 import { EventCard } from '@/components/EventCard'
-import { Button, ErrorState, IconButton, Notice, RowSkeleton, SearchButton, SectionHeader, T } from '@/components/ui'
-import { colors, fonts, GUTTER, HIT, radius } from '@/theme'
+import { Button, Chip, ErrorState, IconButton, Notice, RowSkeleton, SearchButton, SectionHeader, T } from '@/components/ui'
+import { colors, fonts, GUTTER, radius } from '@/theme'
 import { StatusBarBackdrop } from '@/components/StatusBarBackdrop'
 
 const WHENS: Array<{ key: HomeWhen; label: string; title: string }> = [
   { key: 'tonight', label: 'Ce soir', title: 'Ce soir\nà Paris' },
-  { key: 'weekend', label: 'Week-end', title: 'Ce week-end\nà Paris' },
+  { key: 'tomorrow', label: 'Demain', title: 'Demain\nà Paris' },
+  { key: 'weekend', label: 'Ce week-end', title: 'Ce week-end\nà Paris' },
 ]
 
 const DATE_FMT = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long' })
 
-/** Ouvre l'Agenda avec des filtres (même schéma que les URL du site). `t` : chaque geste repart de ces filtres. */
+/** Ouvre l'Agenda avec des filtres (même schéma que les URL du site). */
 export function openAgenda(params = '', focus = false) {
-  router.navigate({ pathname: '/agenda', params: { p: params, t: String(Date.now()), ...(focus ? { focus: '1' } : {}) } })
+  router.navigate({ pathname: '/agenda', params: { p: params, ...(focus ? { focus: '1' } : {}) } })
 }
 
 function Rail({ data, render, gap = 12 }: { data: CardEvent[]; render: (e: CardEvent) => React.ReactElement; gap?: number }) {
@@ -51,52 +48,6 @@ function Rail({ data, render, gap = 12 }: { data: CardEvent[]; render: (e: CardE
   )
 }
 
-/** Pastille d'en-tête : les 4 tiennent sur la largeur, même sur un petit téléphone. */
-function Pill({ label, active, onPress, a11y }: { label: string; active?: boolean; onPress: () => void; a11y?: string }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={a11y ?? label}
-      accessibilityState={{ selected: !!active }}
-      onPress={onPress}
-      style={({ pressed }) => [styles.pill, active && styles.pillOn, { opacity: pressed ? 0.8 : 1 }]}>
-      <Text maxFontSizeMultiplier={1.4} numberOfLines={1} style={[styles.pillLabel, active && { color: colors.bg }]}>
-        {label}
-      </Text>
-    </Pressable>
-  )
-}
-
-/** « Billetterie ouverte » ou « Ouvre le 14 janv. à 10h ». */
-function onSaleLabel(iso: string, now = new Date()): string {
-  const at = new Date(iso)
-  return at <= now ? 'Billetterie ouverte' : `Ouvre le ${formatShortDay(at, now)} à ${formatTime(at)}`
-}
-
-/**
- * Premier lancement : 3 questions sur les goûts, une seule fois, seulement si le
- * serveur sait s'en servir et si le compte n'en a pas déjà. Une notification ou un
- * lien ouvert entre-temps passe devant (l'accueil n'a alors plus le focus).
- */
-function useOfferTastes(serverReady: boolean) {
-  const { session, ready } = useAuth()
-  const asked = useLocalState((s) => s.tastesAsked)
-  const local = useLocalState((s) => s.tastes)
-  const letter = useLetter()
-  const unknown = !local && (session ? letter.isSuccess && !hasTastes(letter.data.tastes) : true)
-  const offer = ready && serverReady && !asked && unknown
-  useFocusEffect(
-    useCallback(() => {
-      if (!offer) return
-      const timer = setTimeout(() => {
-        markTastesAsked()
-        router.push({ pathname: '/gouts', params: { debut: '1' } })
-      }, 1200)
-      return () => clearTimeout(timer)
-    }, [offer])
-  )
-}
-
 function Tile({ tile }: { tile: EnvieTile }) {
   const src = hdImageUrl(tile.imageUrl)
   return (
@@ -110,43 +61,14 @@ function Tile({ tile }: { tile: EnvieTile }) {
   )
 }
 
-/** Carte de « Pour toi » : la raison (« Parce que tu aimes le jazz ») sous la carte. */
-function ReasonCard({ event }: { event: CardEvent }) {
-  return (
-    <View style={{ width: 200 }}>
-      <EventCard event={event} variant="card" origin="pour-toi" />
-      {event.reason ? (
-        <Text style={styles.reason} numberOfLines={2}>
-          {event.reason}
-        </Text>
-      ) : null}
-    </View>
-  )
-}
-
 export default function Sortir() {
   const [when, setWhen] = useState<HomeWhen>('tonight')
   const [coords, setCoords] = useState<Coords | null>(null)
   const [locating, setLocating] = useState(false)
-  const { session } = useAuth()
+  const session = useSession()
   const home = useHomeV2(when, coords)
   const data = home.data
   const current = WHENS.find((w) => w.key === when)!
-  const forYou = useForYou()
-  const deadlines = useDeadlines()
-  const soon = useSoon(coords)
-  useOfferTastes(deadlines.isSuccess)
-
-  // Les nouveautés se taisent quand le serveur ne les connaît pas ou ne répond pas.
-  const toBook = deadlines.data?.toBook ?? []
-  const ending = deadlines.data?.ending ?? []
-  const soonEvents = coords ? (soon.data?.events ?? []) : []
-  const refreshAll = () => {
-    void home.refetch()
-    void deadlines.refetch()
-    if (forYou.isEnabled) void forYou.refetch()
-    if (coords) void soon.refetch()
-  }
 
   const toggleNear = async () => {
     if (coords) return setCoords(null)
@@ -166,7 +88,7 @@ export default function Sortir() {
         contentInsetAdjustmentBehavior="automatic"
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: 40 }}
-        refreshControl={<RefreshControl tintColor={colors.muted} refreshing={home.isRefetching && !home.isPlaceholderData} onRefresh={refreshAll} />}>
+        refreshControl={<RefreshControl tintColor={colors.muted} refreshing={home.isRefetching && !home.isPlaceholderData} onRefresh={() => void home.refetch()} />}>
         <View style={styles.topbar}>
           <Text style={styles.logo} accessibilityRole="header" accessibilityLabel="Paname Club">
             PANAME<Text style={styles.logoClub}>CLUB</Text>
@@ -187,13 +109,18 @@ export default function Sortir() {
           <SearchButton onPress={() => openAgenda('', true)} style={{ marginTop: 16 }} />
         </View>
 
-        <View style={styles.pills}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pills}>
           {WHENS.map((w) => (
-            <Pill key={w.key} label={w.label} active={when === w.key} onPress={() => setWhen(w.key)} />
+            <Chip key={w.key} label={w.label} active={when === w.key} onPress={() => setWhen(w.key)} />
           ))}
-          <Pill label="Gratuit" a11y={`Sorties gratuites, ${when === 'tonight' ? 'ce soir' : 'ce week-end'}`} onPress={() => openAgenda(`when=${when}&free=1`)} />
-          <Pill label={locating ? 'Position…' : 'Près de moi'} active={!!coords} onPress={() => void toggleNear()} />
-        </View>
+          <Chip label="Plus tard" icon={<CalendarDays size={16} color={colors.text} />} onPress={() => openAgenda()} />
+          <Chip
+            label={locating ? 'Position…' : 'Près de moi'}
+            active={!!coords}
+            icon={<LocateFixed size={16} color={coords ? colors.bg : colors.text} />}
+            onPress={() => void toggleNear()}
+          />
+        </ScrollView>
 
         {home.isError && data ? <View style={{ marginTop: 16 }}><Notice text="Hors connexion : les idées telles que chargées la dernière fois." tone="warning" /></View> : null}
 
@@ -209,13 +136,6 @@ export default function Sortir() {
           )
         ) : (
           <>
-            {soonEvents.length ? (
-              <View style={styles.section}>
-                <SectionHeader title="Ça commence bientôt" subtitle="Dans les 2 heures, près de toi" />
-                <Rail data={soonEvents} render={(e) => <EventCard event={e} variant="card" origin="bientot" />} />
-              </View>
-            ) : null}
-
             <View style={styles.section}>
               <SectionHeader title="Notre choix" onMore={() => openAgenda(`when=${when}`)} moreLabel={when === 'tonight' ? 'Tout ce soir' : 'Tout voir'} />
               {data.picks.length ? (
@@ -227,28 +147,6 @@ export default function Sortir() {
               )}
             </View>
 
-            {forYou.data?.personalized ? (
-              <View style={styles.section}>
-                <SectionHeader title="Pour toi" subtitle="Cette semaine" onMore={() => router.push('/gouts')} moreLabel="Mes goûts" />
-                {forYou.data.events.length ? (
-                  <Rail data={forYou.data.events} render={(e) => <ReasonCard event={e} />} />
-                ) : (
-                  <T v="small" style={{ paddingHorizontal: GUTTER }}>
-                    Rien cette semaine pour tes goûts : élargis-les pour voir plus de sorties.
-                  </T>
-                )}
-              </View>
-            ) : deadlines.isSuccess && !forYou.isFetching && !forYou.isError ? (
-              <Pressable accessibilityRole="button" onPress={() => router.push('/gouts')} style={({ pressed }) => [styles.invite, { opacity: pressed ? 0.8 : 1 }]}>
-                <Sparkles size={20} color={colors.accent} />
-                <View style={{ flex: 1 }}>
-                  <T v="bodyStrong">Des sorties pour toi</T>
-                  <T v="small">Dis-nous ce que tu aimes, en 30 secondes.</T>
-                </View>
-                <ChevronRight size={18} color={colors.muted} />
-              </Pressable>
-            ) : null}
-
             <View style={styles.section}>
               <SectionHeader title="Par envie" />
               <View style={styles.tiles}>
@@ -258,44 +156,21 @@ export default function Sortir() {
               </View>
             </View>
 
-            {when !== 'weekend' && data.weekend.length ? (
+            {data.weekend.length ? (
               <View style={styles.section}>
                 <SectionHeader title="Ce week-end" onMore={() => openAgenda('when=weekend')} moreLabel="Tout le week-end" />
                 <Rail data={data.weekend} render={(e) => <EventCard event={e} variant="card" origin="week-end" />} />
               </View>
             ) : null}
 
-            {toBook.length ? (
-              <View style={styles.section}>
-                <SectionHeader title="À réserver" subtitle="Les grandes dates dont la billetterie ouvre" onMore={() => openAgenda('cat=concerts')} moreLabel="Agenda" />
-                <FlatList
-                  horizontal
-                  data={toBook}
-                  keyExtractor={(b) => b.event.id}
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ paddingHorizontal: GUTTER, gap: 12 }}
-                  renderItem={({ item }) => (
-                    <View>
-                      <EventCard event={item.event} variant="big" origin="a-reserver" />
-                      <Text style={styles.onSale}>{onSaleLabel(item.onSaleAt)}</Text>
-                    </View>
-                  )}
-                  initialNumToRender={3}
-                />
-              </View>
-            ) : data.bigDates.length ? (
+            {data.bigDates.length ? (
               <View style={styles.section}>
                 <SectionHeader title="Les grosses dates" subtitle="Les grandes salles, des mois à l’avance" onMore={() => openAgenda('cat=concerts')} moreLabel="Agenda" />
                 <Rail data={data.bigDates} render={(e) => <EventCard event={e} variant="big" origin="grosses-dates" />} />
               </View>
             ) : null}
 
-            {ending.length ? (
-              <View style={styles.section}>
-                <SectionHeader title="Bientôt fini" subtitle="Les derniers jours pour y aller" onMore={() => openAgenda('affiche=1')} moreLabel="Tout voir" />
-                <Rail data={ending} render={(e) => <EventCard event={e} variant="card" origin="bientot-fini" />} />
-              </View>
-            ) : data.expos.length ? (
+            {data.expos.length ? (
               <View style={styles.section}>
                 <SectionHeader title="Expos du moment" onMore={() => openAgenda('cat=expos')} moreLabel="Toutes" />
                 <View style={{ paddingHorizontal: GUTTER }}>
@@ -337,13 +212,7 @@ const styles = StyleSheet.create({
   topbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: GUTTER, paddingTop: 4 },
   logo: { fontFamily: fonts.extrabold, fontSize: 15, letterSpacing: 2.2, color: colors.text },
   logoClub: { fontFamily: fonts.regular, color: colors.accent },
-  pills: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: GUTTER, gap: 6, paddingTop: 14 },
-  pill: { flexGrow: 1, minHeight: HIT, paddingHorizontal: 7, borderRadius: radius.full, borderWidth: 1, borderColor: colors.line2, alignItems: 'center', justifyContent: 'center' },
-  pillOn: { backgroundColor: colors.text, borderColor: colors.text },
-  pillLabel: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
-  invite: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 24, marginHorizontal: GUTTER, padding: 14, borderRadius: radius.lg, backgroundColor: colors.accentSoft },
-  reason: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, color: colors.accent, marginTop: 4 },
-  onSale: { fontFamily: fonts.semibold, fontSize: 14, color: colors.accent, marginTop: 8 },
+  pills: { paddingHorizontal: GUTTER, gap: 8, paddingTop: 14 },
   section: { marginTop: 32 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: GUTTER },
   tile: { width: '31.9%', height: 92, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: colors.surface2, justifyContent: 'flex-end', padding: 10 },

@@ -105,8 +105,6 @@ jobs:
           MEILISEARCH_API_KEY: ${{ secrets.MEILISEARCH_API_KEY }}
         run: python cron.py --post
       - name: Artist alerts (new dates, ticket openings, reminders)
-        # Between 21:00 and 9:00 (Paris) the server answers 200 {"skipped":"quiet_hours"}:
-        # nothing is sent, the step stays green.
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |

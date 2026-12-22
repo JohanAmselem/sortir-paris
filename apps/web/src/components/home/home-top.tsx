@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { CalendarDays, Loader2, MapPin } from 'lucide-react'
 import { EventCard } from '@/components/events/event-card'
 import { SectionHeader } from '@/components/events/blocks'
 import { SiteSearch } from '@/components/search/site-search'
@@ -13,7 +13,8 @@ import { cn } from '@/lib/utils'
 
 const WHENS: Array<{ id: HomeWhen; label: string; title: string; suffix: string; href: string }> = [
   { id: 'tonight', label: 'Ce soir', title: 'Ce soir à Paris', suffix: 'ce soir', href: '/ce-soir' },
-  { id: 'weekend', label: 'Week-end', title: 'Ce week-end à Paris', suffix: 'ce week-end', href: '/ce-week-end' },
+  { id: 'tomorrow', label: 'Demain', title: 'Demain à Paris', suffix: 'demain', href: '/agenda?when=tomorrow' },
+  { id: 'weekend', label: 'Ce week-end', title: 'Ce week-end à Paris', suffix: 'ce week-end', href: '/ce-week-end' },
 ]
 
 interface Slice {
@@ -66,7 +67,7 @@ export function HomeTop({ initial, dateLines, nowIso }: HomeTopProps) {
     }
   }
 
-  const pill = 't-small inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 font-semibold transition-colors min-[390px]:px-3 md:px-4'
+  const pill = 't-small inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-4 font-semibold transition-colors'
 
   return (
     <>
@@ -79,7 +80,7 @@ export function HomeTop({ initial, dateLines, nowIso }: HomeTopProps) {
           {slice.count > 0 && ` · ${countLabel(slice.count)} ${current.suffix}`}
         </p>
         <SiteSearch size="lg" className="mt-5 max-w-2xl" id="recherche-accueil" />
-        <div role="group" aria-label="Quand ?" className="scrollbar-hide -mx-4 mt-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:gap-2">
+        <div role="group" aria-label="Quand ?" className="scrollbar-hide -mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1">
           {WHENS.map((w) => (
             <button
               key={w.id}
@@ -92,10 +93,12 @@ export function HomeTop({ initial, dateLines, nowIso }: HomeTopProps) {
               {w.label}
             </button>
           ))}
-          <Link href="/gratuit" className={cn(pill, 'border-border-strong text-ink hover:border-ink')}>
-            Gratuit
+          <Link href="/agenda" className={cn(pill, 'border-border-strong text-ink hover:border-ink')}>
+            <CalendarDays className="h-4 w-4" aria-hidden />
+            Plus tard
           </Link>
           <Link href="/carte" className={cn(pill, 'border-border-strong text-ink hover:border-ink')}>
+            <MapPin className="h-4 w-4" aria-hidden />
             Près de moi
           </Link>
         </div>

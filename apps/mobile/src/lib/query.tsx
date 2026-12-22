@@ -26,7 +26,7 @@ export const queryClient = new QueryClient({
 const persister = createAsyncStoragePersister({ storage: AsyncStorage, key: 'paname-cache-v1', throttleTime: 2000 })
 
 /** Seules ces familles de requêtes sont gardées hors-ligne. */
-const PERSISTED = new Set(['home2', 'meta', 'event', 'venue', 'me', 'for-you', 'deadlines'])
+const PERSISTED = new Set(['home2', 'meta', 'event', 'venue', 'me'])
 
 export function QueryProvider({ children }: { children: ReactNode }) {
   return (

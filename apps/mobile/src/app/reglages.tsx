@@ -2,18 +2,16 @@
  * Réglages : notifications et alertes, compte (déconnexion, suppression
  * définitive, exigée par Apple et Google), confidentialité, contact.
  */
-import { useCallback, useEffect, useState } from 'react'
-import { Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import * as Application from 'expo-application'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronRight } from 'lucide-react-native'
 import { useAuth } from '@/lib/auth'
-import { hasTastes, tastesSummary, type LetterResponse } from '@/shared'
-import { useLetter, useMe, useNewServer, useUpdateAlerts, useUpdateLetter } from '@/lib/queries'
-import { useLocalState } from '@/lib/local-store'
-import { enablePushWithMessage, pushRegistered, pushStatus, type PushStatus } from '@/lib/push'
-import { openWeb, resetCalendar, subscribeCalendar } from '@/lib/actions'
+import { useMe, useUpdateAlerts } from '@/lib/queries'
+import { enablePush, pushStatus, type PushStatus } from '@/lib/push'
+import { openWeb } from '@/lib/actions'
 import { errorMessage } from '@/lib/api'
 import { CONTACT_EMAIL } from '@/lib/config'
 import { Button, Notice, T } from '@/components/ui'
@@ -41,24 +39,10 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
-const DAY_FMT = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long' })
-
-/** Où en est la lettre, en une phrase. */
-function letterHint(l: LetterResponse): string {
-  const to = l.email ? ` à ${l.email}` : ''
-  if (l.status === 'active') return `Chaque semaine${to}`
-  if (l.status === 'pending') return `À confirmer : ouvre l’e-mail envoyé${to}`
-  if (l.status === 'paused') return l.pausedUntil ? `En pause jusqu’au ${DAY_FMT.format(new Date(l.pausedUntil))}` : 'En pause'
-  return 'Chaque semaine par e-mail, les sorties à venir qui te ressemblent. Désinscription en un clic.'
-}
-
-function LinkRow({ label, hint, onPress, danger }: { label: string; hint?: string; onPress: () => void; danger?: boolean }) {
+function LinkRow({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.7 : 1 }]}>
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.label, danger && { color: colors.error }]}>{label}</Text>
-        {hint ? <Text style={styles.hint}>{hint}</Text> : null}
-      </View>
+      <Text style={[styles.label, danger && { color: colors.error }]}>{label}</Text>
       <ChevronRight size={18} color={colors.textMuted} />
     </Pressable>
   )
@@ -72,47 +56,22 @@ export default function Reglages() {
   const [status, setStatus] = useState<PushStatus | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const [registered, setRegistered] = useState(false)
-  const newServer = useNewServer()
-  const letter = useLetter()
-  const updateLetter = useUpdateLetter()
-  const localTastes = useLocalState((s) => s.tastes)
-
-  const readPush = useCallback(async () => {
-    const [s, r] = await Promise.all([pushStatus(), pushRegistered()])
-    setStatus(s)
-    setRegistered(r)
-  }, [])
-  // Relu au retour des Réglages du téléphone : c'est là qu'on les autorise.
   useEffect(() => {
-    pushStatus().then(setStatus).catch(() => {})
-    pushRegistered().then(setRegistered)
-    const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') readPush().catch(() => {})
-    })
-    return () => sub.remove()
-  }, [readPush])
+    pushStatus().then(setStatus)
+  }, [])
 
   const alerts = me.data?.alerts
   const turnOnPush = async () => {
     setBusy(true)
-    await enablePushWithMessage()
-    await readPush().catch(() => {})
-    void me.refetch()
-    setBusy(false)
+    try {
+      setStatus(await enablePush())
+      me.refetch()
+    } catch (err) {
+      Alert.alert('Notifications', errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
   }
-  /** Les alertes arrivent vraiment ici : autorisées, inscrites et activées. */
-  const pushReady = status === 'granted' && registered
-
-  const confirmReset = () => {
-    Alert.alert('Changer l’adresse de ton agenda ?', 'L’ancienne adresse cessera de marcher partout où tu l’as ajoutée.', [
-      { text: 'Annuler', style: 'cancel' },
-      { text: 'Changer', style: 'destructive', onPress: () => void resetCalendar() },
-    ])
-  }
-  const tastes = localTastes ?? letter.data?.tastes
-  const tastesHint = tastes && hasTastes(tastes) ? tastesSummary(tastes) : 'Dis-nous ce que tu aimes'
-  const letterOn = letter.data ? ['active', 'pending', 'paused'].includes(letter.data.status) : false
 
   const confirmDelete = () => {
     Alert.alert(
@@ -142,21 +101,19 @@ export default function Reglages() {
       {auth.session ? (
         <>
           <Group title="Notifications">
-            {status == null || pushReady ? null : (
+            {status === 'granted' ? null : (
               <View style={[styles.row, { flexDirection: 'column', alignItems: 'flex-start', gap: 10 }]}>
                 <T v="small">
                   {status === 'denied'
                     ? 'Les notifications de Paname Club sont coupées dans les Réglages du téléphone.'
                     : status === 'unavailable'
                       ? 'Les notifications ne sont pas disponibles sur cet appareil.'
-                      : status === 'granted'
-                        ? 'Ton téléphone autorise les notifications, mais il n’est pas encore inscrit chez nous : rien ne peut arriver ici.'
                       : 'Active les notifications pour recevoir tes alertes concerts et les idées du lundi.'}
                 </T>
                 {status === 'denied' ? (
                   <Button label="Ouvrir les Réglages" kind="secondary" compact onPress={() => Linking.openSettings()} />
-                ) : status !== 'unavailable' ? (
-                  <Button label={status === 'granted' ? 'Réessayer' : 'Activer les notifications'} compact loading={busy} onPress={turnOnPush} />
+                ) : status === 'undetermined' ? (
+                  <Button label="Activer les notifications" compact loading={busy} onPress={turnOnPush} />
                 ) : null}
               </View>
             )}
@@ -168,10 +125,8 @@ export default function Reglages() {
                       <Text style={styles.hint}>{t.hint}</Text>
                     </View>
                     <Switch
-                      value={t.key === 'pushEnabled' ? alerts.pushEnabled && pushReady : alerts[t.key]}
-                      disabled={t.key === 'pushEnabled' && (busy || status === 'unavailable')}
-                      // Allumer « sur ce téléphone » doit inscrire ce téléphone, pas seulement changer un réglage.
-                      onValueChange={(value) => (t.key === 'pushEnabled' && value ? void turnOnPush() : update.mutate({ [t.key]: value }))}
+                      value={alerts[t.key]}
+                      onValueChange={(value) => update.mutate({ [t.key]: value })}
                       trackColor={{ true: colors.accent, false: colors.border }}
                       accessibilityLabel={t.label}
                     />
@@ -180,34 +135,6 @@ export default function Reglages() {
               : null}
             {update.isError ? <Notice text={errorMessage(update.error)} tone="error" /> : null}
           </Group>
-
-          {letter.data ? (
-            <Group title="La lettre Paname">
-              <View style={styles.row}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>La lettre Paname</Text>
-                  <Text style={styles.hint}>{letterHint(letter.data)}</Text>
-                </View>
-                <Switch
-                  value={updateLetter.isPending && updateLetter.variables.subscribe != null ? updateLetter.variables.subscribe : letterOn}
-                  disabled={updateLetter.isPending}
-                  onValueChange={(subscribe) => updateLetter.mutate({ subscribe })}
-                  trackColor={{ true: colors.accent, false: colors.border }}
-                  accessibilityLabel="Recevoir la lettre Paname chaque semaine par e-mail"
-                />
-              </View>
-              {letter.data.status === 'paused' ? <LinkRow label="Reprendre la lettre" onPress={() => updateLetter.mutate({ subscribe: true })} /> : null}
-              <LinkRow label="Mes goûts" hint={tastesHint} onPress={() => router.push('/gouts')} />
-              {updateLetter.isError ? <Notice text={errorMessage(updateLetter.error)} tone="error" /> : null}
-            </Group>
-          ) : null}
-
-          {newServer ? (
-            <Group title="Mon agenda">
-              <LinkRow label="Mettre mes sorties dans mon agenda" hint="Tenu à jour tout seul" onPress={() => void subscribeCalendar()} />
-              <LinkRow label="Changer l’adresse de mon agenda" hint="Si tu l’as partagée par erreur" onPress={confirmReset} />
-            </Group>
-          ) : null}
 
           <Group title="Compte">
             <View style={styles.row}>
@@ -229,14 +156,6 @@ export default function Reglages() {
           <Button label="Me connecter" style={{ marginTop: 12, alignSelf: 'flex-start' }} compact onPress={() => router.push('/connexion')} />
         </View>
       )}
-
-      {!auth.session && newServer ? (
-        <Group title="La lettre Paname">
-          <LinkRow label="Mes goûts" hint={tastesHint} onPress={() => router.push('/gouts')} />
-          <LinkRow label="Recevoir la lettre" hint="Chaque semaine, les sorties qui te ressemblent" onPress={() => router.push({ pathname: '/connexion', params: { raison: 'lettre' } })} />
-          <LinkRow label="La recevoir sans compte" hint="Inscription sur panameclub.fr" onPress={() => openWeb('https://www.panameclub.fr/newsletter')} />
-        </Group>
-      ) : null}
 
       <Group title="À propos">
         <LinkRow label="Politique de confidentialité" onPress={() => openWeb('https://www.panameclub.fr/confidentialite')} />
@@ -263,6 +182,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  label: { fontFamily: fonts.semibold, fontSize: 16, color: colors.ink },
+  label: { fontFamily: fonts.semibold, fontSize: 16, color: colors.ink, flex: 1 },
   hint: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, marginTop: 1 },
 })

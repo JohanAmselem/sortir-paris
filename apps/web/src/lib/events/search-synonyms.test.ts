@@ -21,7 +21,7 @@ describe('extractSearchFilters', () => {
 
   it('leaves venue names and plain words alone', () => {
     expect(extractSearchFilters('théâtre de la ville de paris')).toMatchObject({ categories: [], q: 'théâtre de la ville de paris' })
-    expect(extractSearchFilters('jazz')).toEqual({ q: 'jazz', categories: ['concerts', 'festivals', 'soirees'], intents: [], topics: [], free: false, implied: true })
+    expect(extractSearchFilters('jazz')).toEqual({ q: 'jazz', categories: ['concerts', 'festivals', 'soirees'], intents: [], topics: [], free: false })
     // "exposition" inside another word is not a match.
     expect(extractSearchFilters('superconcerts').categories).toEqual([])
   })

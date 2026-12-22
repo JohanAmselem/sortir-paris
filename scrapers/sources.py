@@ -26,9 +26,6 @@ class SourceSpec:
     env: List[str] = field(default_factory=list)
     enabled: bool = True
     notes: str = ""
-    # Refus connu du site (403…), jamais contourné : son silence est signalé pour mémoire dans
-    # le résumé du passage, sans mettre le passage en échec. À vider quand la source revient.
-    blocked: str = ""
 
     def fetch(self) -> Iterable[dict]:
         mod = importlib.import_module(self.module)
@@ -67,8 +64,7 @@ SOURCES: List[SourceSpec] = [
     # ── media / listings ──
     SourceSpec("sortiraparis", "media", "spiders.sortir_a_paris"),
     SourceSpec("timeout", "media", "spiders.timeout_paris", budget=5 * 60),
-    SourceSpec("offi", "media", "spiders.offi",
-               blocked="HTTP 403 since 2026-10-15 (never bypassed; to be settled with the publisher)"),
+    SourceSpec("offi", "media", "spiders.offi"),
     SourceSpec("infoconcert", "media", "spiders.infoconcert", enabled=False,
                notes="blocked: Cloudflare 403 challenge to bot UA (parser ready)"),
     SourceSpec("theatreonline", "media", "spiders.theatreonline"),

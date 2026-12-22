@@ -12,8 +12,7 @@ import { supabase, supabaseConfigured } from './supabase'
 import { api } from './api'
 import { GOOGLE_IOS_CLIENT_ID, GOOGLE_WEB_CLIENT_ID } from './config'
 import { queryClient } from './query'
-import { hasTastes, type LetterResponse } from '@/shared'
-import { clearLocalQuiz, clearLocalSaves, clearLocalSwipes, getLocalState, saveLocalTastes } from './local-store'
+import { clearLocalQuiz, clearLocalSaves, clearLocalSwipes, getLocalState } from './local-store'
 import { unregisterPush } from './push'
 import { track } from './analytics'
 
@@ -66,15 +65,6 @@ async function syncLocalToAccount() {
     try {
       await api('/api/taste-quiz', { method: 'POST', body: { answers: local.quiz.answers } })
       clearLocalQuiz()
-    } catch {}
-  }
-  if (local.tastes) {
-    try {
-      // Les goûts déjà réglés sur le compte (site, autre téléphone) gagnent. Jamais
-      // d'inscription à la lettre ici : elle demande un accord explicite.
-      const account = await api<LetterResponse>('/api/v2/letter')
-      if (!hasTastes(account.tastes) && hasTastes(local.tastes)) await api('/api/v2/letter', { method: 'PUT', body: { tastes: local.tastes } })
-      saveLocalTastes(null)
     } catch {}
   }
 }

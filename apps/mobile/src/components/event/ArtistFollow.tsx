@@ -1,34 +1,25 @@
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { BellRing, Check } from 'lucide-react-native'
-import { useArtistFollow, useFollowArtist, useMe } from '@/lib/queries'
+import { useArtistFollow, useFollowArtist } from '@/lib/queries'
 import { useSession } from '@/lib/auth'
-import { enablePushWithMessage, pushRegistered, pushStatus } from '@/lib/push'
-import { getLocalState, markPushAsked } from '@/lib/local-store'
-import { errorMessage } from '@/lib/api'
-import { showToast } from '@/lib/toast'
+import { enablePush, pushStatus } from '@/lib/push'
+import { getLocalState } from '@/lib/local-store'
 import { colors, fonts, radius } from '@/theme'
 
-/**
- * Après un premier suivi, on propose les notifications une seule fois. Aussi quand
- * le téléphone les autorise déjà (Android 12 et moins : d'office) sans que cet
- * appareil soit inscrit : sinon rien ne partirait jamais.
- */
-async function maybeAskPush(pushEnabled: boolean) {
+/** Après un premier suivi, on propose les notifications une seule fois. */
+async function maybeAskPush() {
   if (getLocalState().pushAsked) return
-  const status = await pushStatus()
-  if (status === 'denied' || status === 'unavailable') return
-  if (status === 'granted' && pushEnabled && (await pushRegistered())) return
+  if ((await pushStatus()) !== 'undetermined') return
   Alert.alert('Être prévenu sur ton téléphone ?', 'Nouvelle date à Paris, ouverture de la billetterie, rappel la veille : une notification, sans e-mail à surveiller.', [
-    { text: 'Plus tard', style: 'cancel', onPress: markPushAsked },
-    { text: 'Oui, me prévenir', onPress: () => void enablePushWithMessage() },
+    { text: 'Plus tard', style: 'cancel' },
+    { text: 'Oui, me prévenir', onPress: () => enablePush().catch(() => {}) },
   ])
 }
 
 /** « Suivre » un artiste : alertes nouvelle date, billetterie, veille du concert. */
-export function ArtistFollowButton({ artistKey, name, detail }: { artistKey: string; name: string; detail?: string }) {
+export function ArtistFollowButton({ artistKey, name }: { artistKey: string; name: string }) {
   const session = useSession()
-  const me = useMe()
   const state = useArtistFollow(session ? artistKey : undefined)
   const follow = useFollowArtist()
   const following = !!state.data?.following
@@ -39,12 +30,7 @@ export function ArtistFollowButton({ artistKey, name, detail }: { artistKey: str
     }
     follow.mutate(
       { term: artistKey, label: name, follow: !following, id: state.data?.id },
-      {
-        onSuccess: () => {
-          if (!following) maybeAskPush(!!me.data?.alerts.pushEnabled).catch(() => {})
-        },
-        onError: (err) => showToast(errorMessage(err)),
-      }
+      { onSuccess: () => !following && maybeAskPush() }
     )
   }
   return (
@@ -56,7 +42,7 @@ export function ArtistFollowButton({ artistKey, name, detail }: { artistKey: str
       style={({ pressed }) => [styles.row, following && styles.rowOn, { opacity: pressed ? 0.85 : 1 }]}>
       <View style={{ flex: 1 }}>
         <Text style={styles.name} numberOfLines={1}>
-          {detail ? `${name} · ${detail}` : name}
+          {name}
         </Text>
         <Text style={styles.hint}>{following ? 'Tu reçois ses alertes' : 'Nouvelle date, billetterie, rappel'}</Text>
       </View>

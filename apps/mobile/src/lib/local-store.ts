@@ -5,7 +5,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { cleanTastes, type CardEvent, type QuizAnswers, type Tastes } from '@/shared'
+import type { CardEvent, QuizAnswers } from '@/shared'
 
 export interface LocalSwipe {
   eventId: string
@@ -26,29 +26,10 @@ export interface LocalState {
   hiddenReviews: string[]
   /** Membres dont on ne veut plus voir les avis (clés anonymes d'auteur). */
   blockedAuthors: string[]
-  /** Goûts choisis sans compte, ou pas encore reçus par le serveur (null = rien à reprendre). */
-  tastes: Tastes | null
-  /** Les 3 questions du premier lancement ont été proposées. */
-  tastesAsked: boolean
-  /** Les gestes « Garder » et « J'y vais » ont été expliqués une fois. */
-  keepExplained: boolean
-  attendExplained: boolean
 }
 
 const KEY = 'paname-local-v1'
-const EMPTY: LocalState = {
-  saves: {},
-  swipes: [],
-  quiz: null,
-  pushAsked: false,
-  onboardingDone: false,
-  hiddenReviews: [],
-  blockedAuthors: [],
-  tastes: null,
-  tastesAsked: false,
-  keepExplained: false,
-  attendExplained: false,
-}
+const EMPTY: LocalState = { saves: {}, swipes: [], quiz: null, pushAsked: false, onboardingDone: false, hiddenReviews: [], blockedAuthors: [] }
 
 let state: LocalState = EMPTY
 let loaded = false
@@ -131,23 +112,6 @@ export function saveLocalQuiz(answers: QuizAnswers, completed: boolean) {
 
 export function clearLocalQuiz() {
   set({ quiz: null })
-}
-
-// ── Goûts ────────────────────────────────────────────────────────────────
-
-export function saveLocalTastes(tastes: Tastes | null) {
-  set({ tastes: tastes ? cleanTastes(tastes) : null })
-}
-
-export function markTastesAsked() {
-  if (!state.tastesAsked) set({ tastesAsked: true })
-}
-
-/** Vrai la première fois seulement : c'est le moment d'expliquer le geste. */
-export function firstTime(flag: 'keepExplained' | 'attendExplained'): boolean {
-  if (state[flag]) return false
-  set({ [flag]: true })
-  return true
 }
 
 // ── Divers ───────────────────────────────────────────────────────────────

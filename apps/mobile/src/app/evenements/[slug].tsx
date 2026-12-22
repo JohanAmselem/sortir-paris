@@ -9,12 +9,12 @@ import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router, useLocalSearchParams } from 'expo-router'
-import { ArrowRight, CalendarDays, CalendarPlus, Check, ChevronLeft, MapPin, Share2, Ticket, UsersRound } from 'lucide-react-native'
+import { ArrowRight, CalendarDays, CalendarPlus, Check, ChevronLeft, MapPin, Share2, Ticket } from 'lucide-react-native'
 import { formatCountdown, formatShortDay, formatTime, isLongRun, type CardEvent } from '@/shared'
-import { countView, useAttendance, useCreateInvite, useEvent, useNewServer, useToggleAttend } from '@/lib/queries'
+import { countView, useAttendance, useEvent, useToggleAttend } from '@/lib/queries'
 import { useSession } from '@/lib/auth'
 import { errorMessage, RedirectSignal } from '@/lib/api'
-import { addToCalendar, openBooking, openDirections, shareInvite, shareLink } from '@/lib/actions'
+import { addToCalendar, openBooking, openDirections, shareLink } from '@/lib/actions'
 import { showToast } from '@/lib/toast'
 import { useStatusBar } from '@/lib/status-bar'
 import { EventImage } from '@/components/EventImage'
@@ -76,8 +76,6 @@ export default function EventScreen() {
   const ev = q.data?.event
   const attendance = useAttendance(ev?.id)
   const attend = useToggleAttend(ev?.id ?? '')
-  const invite = useCreateInvite()
-  const canInvite = useNewServer()
   const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
@@ -149,11 +147,6 @@ export default function EventScreen() {
     if (!session) return router.push({ pathname: '/connexion', params: { raison: 'jyvais' } })
     attend.mutate(!isAttending)
   }
-  const onInvite = () => {
-    if (!session) return router.push({ pathname: '/connexion', params: { raison: 'inviter' } })
-    if (invite.isPending) return
-    invite.mutate(ev.id, { onSuccess: (r) => void shareInvite(r.message) })
-  }
   const onCalendar = async () => {
     // Heure inconnue ou longue série : journée entière (le jour même pour une expo en cours).
     const allDay = !ev.timeKnown || longRun
@@ -221,9 +214,6 @@ export default function EventScreen() {
                 icon={isAttending ? <Check size={16} color={colors.bg} /> : undefined}
                 onPress={onAttend}
               />
-              {canInvite && !ev.cancelled ? (
-                <Chip label={invite.isPending ? 'Un instant…' : 'On y va ?'} icon={<UsersRound size={16} color={colors.text} />} onPress={onInvite} />
-              ) : null}
               {attendCount > 0 ? (
                 <T v="small">
                   {attendCount} membre{attendCount > 1 ? 's y vont' : ' y va'}
@@ -337,7 +327,7 @@ const styles = StyleSheet.create({
   factSecondary: { ...type.small, color: colors.muted, marginTop: 1 },
   factAction: { minHeight: 44, justifyContent: 'center', paddingLeft: 8 },
   factActionText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.accent },
-  attendRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 16 },
+  attendRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 16 },
   more: { fontFamily: fonts.semibold, fontSize: 15, color: colors.accent },
   dateRow: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   dateDay: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text },

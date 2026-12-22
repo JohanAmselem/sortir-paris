@@ -5,7 +5,6 @@
  * utilisée par les composants serveur ET par la liste client (« Voir plus »).
  */
 import { CATEGORY_BY_SLUG } from './events/taxonomy'
-import { GENRE_BY_SLUG } from './tastes'
 import { formatLongDay, isLongRun, parisDate, parisNightDay, parisParts } from './paris-time'
 import type { AgendaUnderstood, DayCountV2, MonthCountV2 } from './api-v2/contract'
 import type { CardEvent } from './events/types'
@@ -19,7 +18,7 @@ const MONTH = /^\d{4}-\d{2}$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /** Filtres explicites repris tels quels d'une URL à l'autre. */
-const KEPT = ['arr', 'max', 'zone', 'mood', 'topic', 'genre', 'xcat', 'lat', 'lng', 'radius', 'runs', 'affiche'] as const
+const KEPT = ['arr', 'max', 'zone', 'mood', 'topic', 'xcat', 'lat', 'lng', 'radius', 'runs', 'affiche'] as const
 
 function read(p: Params, key: string): string | undefined {
   if (p instanceof URLSearchParams) return p.get(key) ?? undefined
@@ -38,7 +37,7 @@ export const isDayKey = (v: string | null | undefined): boolean => Boolean(v && 
 export function agendaState(sp: Params, understood: AgendaUnderstood): URLSearchParams {
   const s = new URLSearchParams()
   if (understood.when) s.set('when', understood.when)
-  if (understood.categories.length && !understood.impliedCategories) s.set('cat', understood.categories.join(','))
+  if (understood.categories.length) s.set('cat', understood.categories.join(','))
   if (understood.free) s.set('free', '1')
   for (const key of KEPT) {
     const v = read(sp, key)
@@ -79,27 +78,6 @@ export function monthOf(when: string | null | undefined): string | null {
   if (isMonthKey(when)) return when
   if (isDayKey(when)) return when.slice(0, 7)
   return null
-}
-
-/**
- * Les séances de cinéma sont à part : 1 000 par semaine, elles noyaient le reste.
- * Elles reviennent dès qu'on cherche un mot, choisit une catégorie ou les demande.
- * L'API ne change pas (l'appli 2.0 installée s'en sert) : c'est l'écran qui le demande.
- */
-export function withoutCinema(params: URLSearchParams): URLSearchParams {
-  if (['q', 'cat', 'category', 'xcat', 'affiche'].some((k) => params.get(k))) return params
-  return withParam(params, 'xcat', 'cinema')
-}
-
-const WHEN_LABELS: Record<string, string> = { tonight: 'Ce soir', tomorrow: 'Demain', weekend: 'Ce week-end', week: 'Cette semaine' }
-
-/** Les choix rapides de « Quand ». */
-export function quickWhens(state: URLSearchParams): Array<{ label: string; href: string; on: boolean }> {
-  const when = state.get('when')
-  return [
-    { label: 'Toutes les dates', href: agendaHref(withParam(state, 'when', null)), on: !when },
-    ...Object.entries(WHEN_LABELS).map(([key, label]) => ({ label, href: agendaHref(withParam(state, 'when', key)), on: when === key })),
-  ]
 }
 
 export interface MonthLink extends MonthCountV2 {
@@ -176,17 +154,13 @@ export function understoodChips(understood: AgendaUnderstood, state: URLSearchPa
   if (understood.when && understood.whenLabel) {
     chips.push({ key: 'when', label: understood.whenLabel, href: agendaHref(withParam(state, 'when', null)) })
   }
-  for (const slug of understood.impliedCategories ? [] : understood.categories) {
+  for (const slug of understood.categories) {
     const rest = understood.categories.filter((c) => c !== slug)
     chips.push({
       key: `cat-${slug}`,
       label: (CATEGORY_BY_SLUG[slug]?.plural ?? slug).toLowerCase(),
       href: agendaHref(withParam(state, 'cat', rest.length ? rest.join(',') : null)),
     })
-  }
-  for (const g of understood.genres ?? []) {
-    const rest = understood.genres!.filter((x) => x !== g)
-    chips.push({ key: `genre-${g}`, label: (GENRE_BY_SLUG[g]?.label ?? g).toLowerCase(), href: agendaHref(withParam(state, 'genre', rest.length ? rest.join(',') : null)) })
   }
   if (understood.free) chips.push({ key: 'free', label: 'gratuit', href: agendaHref(withParam(state, 'free', null)) })
   const max = state.get('max')

@@ -10,7 +10,7 @@ import { SiteSearch } from '@/components/search/site-search'
 import { getAgenda, agendaQuery } from '@/lib/agenda'
 import { getDayCounts } from '@/lib/events/calendar'
 import { bucketNow } from '@/lib/events/query'
-import { isLongRun, resolveWindow } from '@/lib/paris-time'
+import { resolveWindow } from '@/lib/paris-time'
 import {
   agendaHref,
   agendaState,
@@ -21,10 +21,7 @@ import {
   monthOf,
   understoodChips,
   withParam,
-  withoutCinema,
 } from '@/lib/agenda-view'
-import { foldText } from '@/lib/events/fold'
-import { isNamed } from '@/lib/search-suggestions'
 import type { AgendaResponse } from '@/lib/api-v2/contract'
 import { cn } from '@/lib/utils'
 
@@ -69,8 +66,8 @@ interface AgendaViewProps {
 }
 
 /**
- * L'Agenda : recherche, une ligne « Quand · Quoi · Filtres », ce qu'on a compris
- * du texte, les expos en cours repliées, puis la liste groupée par jour.
+ * L'Agenda : recherche, bande des mois et des jours, filtres, puces « On a
+ * compris », artistes et lieux, expos à l'affiche, puis la liste groupée par jour.
  * Réutilisé par /ce-soir, /ce-week-end, /gratuit, /categories et /paris.
  */
 export async function AgendaView({
@@ -85,63 +82,26 @@ export async function AgendaView({
 }: AgendaViewProps) {
   const now = bucketNow()
   const affiche = params.get('affiche') === '1'
-  // Le cinéma est à part : `asked` est ce qu'on lit, `params` ce que la personne a choisi.
-  const asked = withoutCinema(params)
-  const cinemaApart = asked !== params
-  const agenda = await loadAgenda(asked.toString())
+  const agenda = await loadAgenda(params.toString())
   const u = agenda.understood
   const state = agendaState(params, u)
   const month = monthOf(u.when)
-  const dayCounts = month ? (agenda.days ?? (isDayKey(u.when) ? await loadDays(asked.toString(), month) : [])) : []
+  const dayCounts = month ? (agenda.days ?? (isDayKey(u.when) ? await loadDays(params.toString(), month) : [])) : []
   const window = resolveWindow(u.when, now)
   const rawQ = params.get('q')?.trim() ?? ''
-  // La ligne de filtres montre déjà le jour et la catégorie choisis : les étiquettes ne servent qu'à la recherche.
-  const chips = rawQ ? understoodChips(u, state, rawQ) : understoodChips(u, state).filter((c) => !['when', 'free', 'max', 'zone', 'arr'].includes(c.key) && !c.key.startsWith('cat-'))
-  const text = u.text ? foldText(u.text) : ''
-  const named = Boolean(text) && ([...(agenda.artists ?? []), ...(agenda.venues ?? [])].some((x) => isNamed(x.name, text)))
+  const chips = understoodChips(u, state, rawQ)
   const total = agenda.total ?? agenda.events.length
   const months = showCalendar ? monthLinks(agenda.months ?? [], state) : []
   const days = showCalendar && month ? dayLinks(month, dayCounts, state, now) : []
 
-  const people =
-    (agenda.artists?.length || agenda.venues?.length) ? (
-          <section aria-label="Artistes et lieux" className="mt-6 grid gap-3 md:grid-cols-2">
-            {agenda.artists?.map((a) => (
-              <div key={a.key} className="flex items-center gap-3 rounded-2xl border border-border bg-surface p-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-                  <Mic2 className="h-5 w-5" aria-hidden />
-                </span>
-                <Link href={`/agenda?q=${encodeURIComponent(a.name)}`} className="min-w-0 flex-1">
-                  <span className="t-body block truncate font-bold text-ink">{a.name}</span>
-                  <span className="t-small block text-text-muted">
-                    {a.dates} date{a.dates > 1 ? 's' : ''} à Paris
-                  </span>
-                </Link>
-                <FollowButton compact target={{ kind: 'artist', term: a.key, label: a.name }} label={`Suivre ${a.name}`} />
-              </div>
-            ))}
-            {agenda.venues?.map((v) => (
-              <Link key={v.slug} href={`/lieux/${v.slug}`} className="flex items-center gap-3 rounded-2xl border border-border bg-surface p-3 hover:border-border-strong">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-hover text-text-secondary">
-                  <MapPin className="h-5 w-5" aria-hidden />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="t-body block truncate font-bold text-ink">{v.name}</span>
-                  <span className="t-small block text-text-muted">{v.area ? `Lieu · ${v.area}` : 'Lieu'} · tout le programme</span>
-                </span>
-              </Link>
-            ))}
-          </section>
-        ) : null
-
   return (
     <div className="px-4">
-      <header className="pt-4 md:pt-10">
+      <header className="pt-6 md:pt-10">
         <h1 className="t-display text-ink">{title}</h1>
-        {intro && <div className="t-body mt-2 hidden max-w-2xl text-text-secondary sm:block">{intro}</div>}
+        {intro && <div className="t-body mt-2 max-w-2xl text-text-secondary">{intro}</div>}
       </header>
 
-      {showSearch && <SiteSearch initial={rawQ} size="lg" className="mt-3 max-w-2xl md:mt-5" id="recherche-agenda" />}
+      {showSearch && <SiteSearch initial={rawQ} size="lg" className="mt-5 max-w-2xl" id="recherche-agenda" />}
 
       {chips.length > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -160,9 +120,27 @@ export async function AgendaView({
         </div>
       )}
 
-      <div className="mt-4">
-        <AgendaFilters state={state} whenLabel={u.whenLabel} months={months} />
-      </div>
+      {months.length > 0 && (
+        <nav aria-label="Choisir un mois" className="mt-5">
+          <HScroll label="Mois">
+            {months.map((m) => (
+              <li key={m.key} className="shrink-0">
+                <Link
+                  href={m.href}
+                  aria-current={m.active ? 'page' : undefined}
+                  className={cn(
+                    'flex min-h-14 min-w-[4.75rem] flex-col items-center justify-center rounded-xl border px-3 py-1.5 text-center transition-colors',
+                    m.active ? 'border-ink bg-ink text-paper' : 'border-border-strong text-ink hover:border-ink'
+                  )}
+                >
+                  <span className="t-small font-bold">{m.label}</span>
+                  <span className={cn('t-small', m.active ? 'text-paper' : 'text-text-muted')}>{m.n.toLocaleString('fr-FR')}</span>
+                </Link>
+              </li>
+            ))}
+          </HScroll>
+        </nav>
+      )}
 
       {days.length > 0 && month && (
         <nav aria-label="Choisir un jour" className="mt-3">
@@ -200,26 +178,51 @@ export async function AgendaView({
         </nav>
       )}
 
+      <div className="mt-4">
+        <AgendaFilters state={state} />
+      </div>
+
       {children}
 
-      {named && people}
+      {(agenda.artists?.length || agenda.venues?.length) ? (
+        <section aria-label="Artistes et lieux" className="mt-6 grid gap-3 md:grid-cols-2">
+          {agenda.artists?.map((a) => (
+            <div key={a.key} className="flex items-center gap-3 rounded-2xl border border-border bg-surface p-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
+                <Mic2 className="h-5 w-5" aria-hidden />
+              </span>
+              <Link href={`/agenda?q=${encodeURIComponent(a.name)}`} className="min-w-0 flex-1">
+                <span className="t-body block truncate font-bold text-ink">{a.name}</span>
+                <span className="t-small block text-text-muted">
+                  {a.dates} date{a.dates > 1 ? 's' : ''} à Paris
+                </span>
+              </Link>
+              <FollowButton compact target={{ kind: 'artist', term: a.key, label: a.name }} label={`Suivre ${a.name}`} />
+            </div>
+          ))}
+          {agenda.venues?.map((v) => (
+            <Link key={v.slug} href={`/lieux/${v.slug}`} className="flex items-center gap-3 rounded-2xl border border-border bg-surface p-3 hover:border-border-strong">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-hover text-text-secondary">
+                <MapPin className="h-5 w-5" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="t-body block truncate font-bold text-ink">{v.name}</span>
+                <span className="t-small block text-text-muted">{v.area ? `Lieu · ${v.area}` : 'Lieu'} · tout le programme</span>
+              </span>
+            </Link>
+          ))}
+        </section>
+      ) : null}
 
-      <p className="t-small mt-3 text-text-secondary">
+      <p className="t-small mt-6 text-text-secondary">
         <strong className="font-bold text-ink">{countLabel(total, u.categories)}</strong>
         {u.whenLabel ? ` · ${u.whenLabel.charAt(0).toLowerCase()}${u.whenLabel.slice(1)}` : ' à venir'}
-        {cinemaApart && (
-          <>
-            {' · '}
-            <Link href={agendaHref(withParam(state, 'cat', 'cinema'))} className="inline-flex min-h-11 items-center font-semibold text-accent hover:underline">
-              Voir le cinéma
-            </Link>
-          </>
-        )}
+        {groupBy === 'day' && total > 1 ? ', du plus proche au plus lointain' : ''}
       </p>
 
       {affiche && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="t-small text-text-muted">Déjà en cours, ce qui finit bientôt d’abord :</span>
+          <span className="t-small text-text-muted">Déjà à l’affiche, ce qui ferme bientôt d’abord :</span>
           <Link
             href={agendaHref(withParam(state, 'affiche', null))}
             className="t-small inline-flex h-11 items-center gap-1.5 rounded-full bg-accent-soft pl-3.5 pr-3 font-semibold text-accent hover:bg-accent/25"
@@ -232,10 +235,10 @@ export async function AgendaView({
       )}
 
       {agenda.ongoing && agenda.ongoing.length > 0 && (
-        <details className="group mt-2 rounded-2xl border border-border bg-surface">
-          <summary className="t-body flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
+        <details className="group mt-4 rounded-2xl border border-border bg-surface">
+          <summary className="t-body flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 font-semibold text-ink [&::-webkit-details-marker]:hidden">
             <span>
-              Déjà en cours <span className="font-normal text-text-muted">· {countLabel(agenda.ongoingTotal ?? agenda.ongoing.length)}, expos et saisons</span>
+              À l’affiche pendant cette période <span className="font-normal text-text-muted">· expos et saisons</span>
             </span>
             <ChevronDown className="h-5 w-5 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
           </summary>
@@ -245,7 +248,7 @@ export async function AgendaView({
               href={agendaHref(withParam(state, 'affiche', '1'))}
               className="t-small flex min-h-12 items-center justify-center gap-1 border-t border-border font-semibold text-accent hover:text-accent-hover"
             >
-              Tout voir · {agenda.ongoingTotal} en cours
+              Tout voir · {agenda.ongoingTotal} à l’affiche
             </Link>
           )}
         </details>
@@ -268,11 +271,10 @@ export async function AgendaView({
         <DayList
           key={state.toString()}
           className="mt-2"
-          // Une série commencée depuis la mise en cache est déjà dans « Déjà en cours », juste au-dessus.
-          initial={agenda.ongoing?.length ? agenda.events.filter((e) => !(isLongRun(e) && new Date(e.startDate) < now)) : agenda.events}
+          initial={agenda.events}
           nextCursor={agenda.nextCursor}
           nextOffset={agenda.nextOffset}
-          params={asked.toString()}
+          params={params.toString()}
           nowIso={now.toISOString()}
           fromIso={affiche ? (window && window.start > now ? window.start : now).toISOString() : window && window.start > now ? window.start.toISOString() : null}
           groupBy={groupBy}
@@ -280,8 +282,6 @@ export async function AgendaView({
           categories={u.categories}
         />
       )}
-
-      {!named && people}
     </div>
   )
 }

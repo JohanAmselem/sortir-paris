@@ -53,7 +53,7 @@ export function SiteSearch({ initial = '', className, size = 'md', autoFocus, id
         get<Suggestions>(`/api/suggest?q=${encodeURIComponent(v)}`, { venues: [], categories: [], events: [] }),
       ]).then(([a, s]) => {
         if (ac.signal.aborted) return
-        setItems(suggestionItems(a.artists ?? [], s, v))
+        setItems(suggestionItems(a.artists ?? [], s))
         setActive(-1)
         setOpen(true)
       })

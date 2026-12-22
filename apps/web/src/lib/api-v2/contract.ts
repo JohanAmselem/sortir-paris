@@ -7,7 +7,6 @@
  * Les routes `/api/v1/*` restent inchangées : l'appli 1.0 des stores les appelle.
  */
 import type { CardEvent } from '../events/types'
-import type { Tastes } from '../tastes'
 
 export type HomeWhen = 'tonight' | 'tomorrow' | 'weekend'
 
@@ -57,10 +56,6 @@ export interface AgendaUnderstood {
   text: string | null
   categories: string[]
   free: boolean
-  /** Catégories déduites d'un style (« jazz ») : ne pas les montrer en étiquettes. */
-  impliedCategories?: boolean
-  /** Styles choisis (paramètre `genre`). */
-  genres?: string[]
 }
 
 export interface AgendaArtist {
@@ -95,79 +90,4 @@ export interface AgendaResponse {
   /** Quand il y a un texte : artistes et lieux qui correspondent. */
   artists?: AgendaArtist[]
   venues?: AgendaVenue[]
-}
-
-// ── Goûts, lettre, « Pour toi » (22/12/2026) ─────────────────────────────────
-
-/** 'none' jamais inscrit · 'pending' à confirmer par e-mail · 'off' désinscrit. */
-export type LetterStatus = 'none' | 'pending' | 'active' | 'paused' | 'off'
-
-/**
- * GET /api/v2/letter (membre) ; PUT /api/v2/letter {tastes?, subscribe?} (membre).
- * PUT enregistre les goûts (lettre ET « Pour toi »). `subscribe: true` vaut accord
- * explicite, `false` désinscrit, absent = la lettre ne change pas.
- */
-export interface LetterResponse {
-  status: LetterStatus
-  email: string | null
-  tastes: Tastes
-  /** ISO, quand status = 'paused'. */
-  pausedUntil: string | null
-}
-
-/**
- * GET /api/v2/for-you?cat&genre&fam&arr&max&free (lib/tastes.ts → tastesToParams).
- * Connecté sans paramètre : goûts du compte. `personalized: false` = aucun goût connu, listes vides.
- */
-export interface ForYouResponse {
-  personalized: boolean
-  /** Cette semaine, chacune avec sa raison (`reason`). */
-  events: CardEvent[]
-}
-
-/** GET /api/v2/soon?lat&lng : commence dans les 2 heures, le plus proche d'abord. */
-export interface SoonResponse {
-  events: CardEvent[]
-}
-
-/** GET /api/v2/deadlines : ce qui ferme bientôt, et les grandes dates dont la billetterie ouvre. */
-export interface DeadlinesResponse {
-  /** Expos et spectacles qui finissent dans les 14 jours. */
-  ending: CardEvent[]
-  /** Billetterie qui ouvre dans les 14 jours, ou ouverte depuis moins de 7 jours. */
-  toBook: Array<{ event: CardEvent; onSaleAt: string }>
-}
-
-export type InviteAnswer = 'yes' | 'maybe' | 'no'
-
-export interface InviteReply {
-  name: string
-  answer: InviteAnswer
-}
-
-/** POST /api/v2/invites {eventId, name?} (membre) : le même lien si on redemande. */
-export interface InviteResponse {
-  token: string
-  /** Adresse à partager : https://www.panameclub.fr/on-y-va/… */
-  url: string
-  /** Message prêt à envoyer (contient déjà l'adresse). */
-  message: string
-  hostName: string
-  replies: InviteReply[]
-}
-
-/** GET /api/v2/invites (membre) : ses invitations à venir, avec les réponses. */
-export interface InvitesResponse {
-  invites: Array<InviteResponse & { event: CardEvent }>
-}
-
-/**
- * GET /api/v2/calendar (membre) : adresse de son agenda (créée au premier appel).
- * DELETE : l'ancienne adresse cesse de marcher, une nouvelle est créée.
- */
-export interface CalendarResponse {
-  /** webcal://… : s'ouvre dans l'app Calendrier d'Apple. */
-  webcalUrl: string
-  /** Lien d'ajout à Google Agenda. */
-  googleUrl: string
 }

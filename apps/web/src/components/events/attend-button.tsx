@@ -66,7 +66,6 @@ export function AttendButton({ eventId, className }: AttendButtonProps) {
     })
   }
 
-  if (!loaded) return <div className={cn('h-11', className)} aria-hidden />
   if (!open && !attending) {
     return count > 0 ? (
       <p className={cn('t-small text-text-secondary', className)}>
@@ -80,10 +79,10 @@ export function AttendButton({ eventId, className }: AttendButtonProps) {
       <button
         type="button"
         onClick={toggle}
-        disabled={isPending}
+        disabled={isPending || !loaded}
         aria-pressed={attending}
         className={cn(
-          't-small inline-flex h-11 items-center justify-center gap-2 rounded-full border px-4 font-semibold transition-colors',
+          't-small inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border px-4 font-semibold transition-colors',
           attending ? 'border-accent bg-accent-soft text-accent' : 'border-border-strong bg-surface text-ink hover:border-ink'
         )}
       >

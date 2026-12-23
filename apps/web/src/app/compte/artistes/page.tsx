@@ -12,7 +12,6 @@ import { SavedSearches } from '@/components/follow/saved-searches'
 import { listSearches } from '@/lib/member/searches'
 import type { SavedSearch } from '@/lib/api-v2/contract'
 import { TrackOnMount } from '@/components/ui/track-on-mount'
-import Link from 'next/link'
 import { BackLink } from '../_components/back-link'
 
 export const dynamic = 'force-dynamic'
@@ -71,10 +70,7 @@ export default async function MesArtistesPage({ searchParams }: { searchParams: 
       <BackLink />
       <h1 className="t-display mt-2 text-ink">Mes artistes</h1>
       <p className="t-body mt-1 text-text-secondary">
-        Suis tes artistes : on te prévient quand ils annoncent une date à Paris et quand la billetterie ouvre.{' '}
-        <Link href="/alertes-concerts" className="font-semibold text-accent underline underline-offset-2">
-          Comment ça marche
-        </Link>
+        On te prévient dès qu’ils annoncent une date à Paris.
       </p>
 
       {spotify?.tone === 'ok' && <TrackOnMount event="alerts_spotify_import" props={{ added: Number(first(sp.spotify)) || 0 }} />}
@@ -115,15 +111,15 @@ export default async function MesArtistesPage({ searchParams }: { searchParams: 
             <ArtistsManager initial={artists} spotifyImport={spotifyImportEnabled()} />
           </section>
 
-          <section aria-labelledby="recherches-title" id="recherches" className="mt-12 scroll-mt-20">
-            <h2 id="recherches-title" className="t-title1 text-ink">
+          <section aria-labelledby="recherches-title" id="recherches" className="mt-10 scroll-mt-20">
+            <h2 id="recherches-title" className="t-title2 text-ink">
               Tes recherches
             </h2>
             <SavedSearches initial={searches} />
           </section>
 
-          <section aria-labelledby="alertes-title" id="alertes" className="mt-12 scroll-mt-20">
-            <h2 id="alertes-title" className="t-title1 text-ink">
+          <section aria-labelledby="alertes-title" id="alertes" className="mt-10 scroll-mt-20">
+            <h2 id="alertes-title" className="t-title2 text-ink">
               Tes alertes
             </h2>
             <div className="mt-4">

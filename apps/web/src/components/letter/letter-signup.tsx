@@ -183,7 +183,7 @@ export function LetterBlock({ source, className }: { source: string; className?:
         <h2 id={`lettre-titre-${source}`} className="t-title2 text-ink">
           La lettre Paname
         </h2>
-        <p className="t-body mt-2 text-text-secondary">Chaque jeudi, les sorties qui te ressemblent : la semaine, les prochaines semaines et ce qu’il faut réserver tôt.</p>
+        <p className="t-body mt-2 text-text-secondary">Chaque jeudi, les sorties qui te ressemblent.</p>
       </div>
       <LetterSignup source={source} compact className="mt-4 md:mt-0" />
     </section>

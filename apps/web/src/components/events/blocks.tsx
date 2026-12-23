@@ -21,19 +21,17 @@ export function SectionHeader({
   className?: string
 }) {
   return (
-    <div className={cn('flex items-end justify-between gap-4', className)}>
-      <div className="min-w-0">
-        <h2 id={id} className="t-title2 text-ink">
-          {title}
-        </h2>
-        {sub && <p className="t-small mt-1 text-text-muted">{sub}</p>}
-      </div>
+    <div className={cn('flex flex-wrap items-center justify-between gap-x-4', className)}>
+      <h2 id={id} className="t-title2 min-w-0 text-ink">
+        {title}
+      </h2>
       {href && (
         <Link href={href} className="t-small inline-flex min-h-11 shrink-0 items-center gap-1 font-semibold text-accent hover:text-accent-hover">
           {linkLabel}
           <ArrowRight className="h-4 w-4" aria-hidden />
         </Link>
       )}
+      {sub && <p className="t-small w-full text-text-muted">{sub}</p>}
     </div>
   )
 }
@@ -61,7 +59,7 @@ export function EventRail({
   )
 }
 
-/** Liste de lignes (vignette de 76 px). */
+/** Liste de lignes (vignette de 72 px). */
 export function EventList({ events, now, className, timeOnly = false }: { events: CardEvent[]; now: Date; className?: string; timeOnly?: boolean }) {
   return (
     <ul className={cn('divide-y divide-border', className)}>

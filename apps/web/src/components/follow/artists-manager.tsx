@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Loader2, Music, Plus, Search, X } from 'lucide-react'
 import { artistDisplayName, artistKey, isValidArtistKey } from '@/lib/artists'
+import { spacedHours } from '@/lib/agenda-view'
 import { formatWhen } from '@/lib/paris-time'
 import { track } from '@/lib/analytics'
 import { cn } from '@/lib/utils'
@@ -212,7 +213,7 @@ export function ArtistsManager({ initial, spotifyImport = false }: { initial: Fo
                     {a.dates.map((d) => (
                       <li key={d.slug} className="t-small truncate text-text-secondary">
                         <Link href={`/evenements/${d.slug}`} className="hover:text-ink hover:underline">
-                          {formatWhen(d)}
+                          {spacedHours(formatWhen(d))}
                           {d.venueName && ` · ${d.venueName}`}
                         </Link>
                       </li>

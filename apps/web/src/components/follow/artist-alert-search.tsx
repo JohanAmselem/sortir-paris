@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, BellRing, CalendarDays, Loader2, Music, Plus, Search, X } from 'lucide-react'
 import { artistDisplayName, artistKey, isValidArtistKey } from '@/lib/artists'
+import { spacedHours } from '@/lib/agenda-view'
 import { formatWhen } from '@/lib/paris-time'
 import { track } from '@/lib/analytics'
 import { startPendingFollow } from '@/lib/pending-follow'
@@ -267,7 +268,7 @@ export function ArtistAlertSearch({
                   <li key={d.slug} className="t-small flex items-start gap-2">
                     <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" aria-hidden />
                     <Link href={`/evenements/${d.slug}`} className="min-w-0 text-ink hover:underline">
-                      <span className="font-semibold">{formatWhen(d)}</span>
+                      <span className="font-semibold">{spacedHours(formatWhen(d))}</span>
                       {d.venueName && <span className="text-text-secondary"> · {d.venueName}</span>}
                     </Link>
                   </li>

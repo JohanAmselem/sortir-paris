@@ -212,7 +212,8 @@ export async function AgendaView({
 
       {named && people}
 
-      <p className="t-small mt-3 text-text-secondary">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-5">
+        <p className="t-small py-2 text-text-secondary">
         <strong className="font-bold text-ink">{countLabel(total, u.categories)}</strong>
         {u.whenLabel ? ` · ${u.whenLabel.charAt(0).toLowerCase()}${u.whenLabel.slice(1)}` : ' à venir'}
         {cinemaApart && (
@@ -225,6 +226,7 @@ export async function AgendaView({
         )}
       </p>
       {toSave && <SaveSearchButton key={`alerte-${toSave.params}`} params={toSave.params} label={toSave.label} />}
+      </div>
 
       {affiche && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -241,14 +243,14 @@ export async function AgendaView({
       )}
 
       {agenda.ongoing && agenda.ongoing.length > 0 && (
-        <details className="group mt-2 rounded-2xl border border-border bg-surface">
-          <summary className="t-body flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
+        <details className="group border-t border-border">
+          <summary className="t-body flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
             <span>
-              Déjà en cours <span className="font-normal text-text-muted">· {countLabel(agenda.ongoingTotal ?? agenda.ongoing.length)}, expos et saisons</span>
+              Expos et saisons <span className="font-normal text-text-muted">· {(agenda.ongoingTotal ?? agenda.ongoing.length).toLocaleString('fr-FR')} en cours</span>
             </span>
             <ChevronDown className="h-5 w-5 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
           </summary>
-          <EventList events={agenda.ongoing} now={now} className="border-t border-border px-4" />
+          <EventList events={agenda.ongoing} now={now} className="border-t border-border lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0" />
           {(agenda.ongoingTotal ?? 0) > agenda.ongoing.length && (
             <Link
               href={agendaHref(withParam(state, 'affiche', '1'))}

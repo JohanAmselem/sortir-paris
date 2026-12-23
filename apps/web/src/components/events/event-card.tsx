@@ -1,10 +1,9 @@
 import Link from 'next/link'
-import { MapPin, Sparkles } from 'lucide-react'
 import { EventImage } from '@/components/ui/event-image'
 import { SaveButton } from './save-button'
-import { cardPrice } from '@/lib/format'
-import { formatHour, premier } from '@/lib/agenda-view'
-import { formatFilmTimes, formatWhen, isLongRun, parisParts, urgencyBadge } from '@/lib/paris-time'
+import { cardPrice, typo } from '@/lib/format'
+import { formatHour, premier, spacedHours } from '@/lib/agenda-view'
+import { formatFilmTimes, formatShortDay, formatWhen, isLongRun, parisParts, urgencyBadge } from '@/lib/paris-time'
 import { cn } from '@/lib/utils'
 import type { CardEvent } from '@/lib/events/types'
 
@@ -12,7 +11,7 @@ import type { CardEvent } from '@/lib/events/types'
  * LA carte de sortie du site, en 3 formats :
  *   - `poster` : grande photo, texte sur un dégradé (Notre choix) ;
  *   - `card`   : photo puis texte, pour les rails (avec `dateBox` : le pavé « 17 FÉVR. 27 ») ;
- *   - `row`    : ligne de liste, vignette de 76 px (Agenda, fiches, carte).
+ *   - `row`    : ligne de liste, vignette de 72 px (Agenda, fiches, carte).
  * Ordre des informations : QUAND, QUOI, OÙ, PRIX, puis la raison. Composant
  * serveur : seul le bouton « Garder » s'hydrate.
  */
@@ -27,6 +26,8 @@ interface EventCardProps {
   showSave?: boolean
   /** Ligne : l'heure seule (le jour est dans l'en-tête de la liste). */
   timeOnly?: boolean
+  /** Page d'un lieu : son nom est déjà en titre. */
+  hideVenue?: boolean
   /** Carte : pavé de date sur la photo (Les grosses dates). */
   dateBox?: boolean
 }
@@ -55,14 +56,25 @@ export function whereLabel(event: CardEvent): string | null {
   return area ? `${event.venue.name} · ${area}` : event.venue.name
 }
 
+/** La date la plus courte qui dise tout : le jour est déjà dans le titre de la liste (`timeOnly`). */
 function whenLabel(event: CardEvent, now: Date, timeOnly: boolean): string {
-  if (event.film) return formatFilmTimes(event.film.nextTimes, now) || formatWhen(event, now)
-  if (timeOnly && !isLongRun(event)) {
-    const start = new Date(event.startDate)
-    if (start <= now) return formatWhen(event, now)
-    return event.timeKnown ? formatHour(start) : 'Horaire à venir'
+  const start = new Date(event.startDate)
+  if (event.film) {
+    const seances = formatFilmTimes(event.film.nextTimes, now) || formatWhen(event, now)
+    return spacedHours(timeOnly ? seances.replace(/^[^·\d]+ · /, '') : seances)
   }
-  return premier(formatWhen(event, now)).replace(/(\d{1,2})h(\d{2})?\b/g, (_, h: string, m?: string) => (m ? `${h}\u00a0h\u00a0${m}` : `${h}\u00a0h`))
+  if (isLongRun(event)) {
+    const end = event.endDate ? new Date(event.endDate) : null
+    // L'année n'apprend rien quand la fin est dans les onze mois.
+    const near = end && end.getTime() - now.getTime() < 330 * 86400_000
+    const short = (s: string) => (near ? s.replace(/ 20\d\d/g, '') : s)
+    if (timeOnly && start > now && end) return short(premier(`Jusqu’au ${formatShortDay(end, now)}`))
+    const s = short(premier(formatWhen(event, now)).replace(/'/g, '’'))
+    // « Plus que 5 jours », « Jusqu’au 11 janv. » : une seule information par ligne.
+    return s.replace(/^(Plus que \d+ jours) · .*/, '$1').replace(/^En cours · j/, 'J')
+  }
+  if (timeOnly && start > now) return event.timeKnown ? formatHour(start) : 'Horaire à venir'
+  return spacedHours(premier(formatWhen(event, now)))
 }
 
 const MONTHS_SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
@@ -82,28 +94,22 @@ export function DateBox({ date, now, className }: { date: Date; now: Date; class
   )
 }
 
-function NewBadge({ onImage = false }: { onImage?: boolean }) {
-  return (
-    <span className={cn('t-micro inline-flex items-center gap-1 rounded-md px-2 py-1', onImage ? 'bg-neon text-paper' : 'bg-neon-soft text-neon')}>
-      <Sparkles className="h-3 w-3" aria-hidden />
-      Nouvelle date
-    </span>
-  )
-}
-
 function PriceLine({ event, className }: { event: CardEvent; className?: string }) {
   const price = cardPrice(event)
+  // Prix inconnu : rien, plutôt que la même phrase à chaque ligne.
+  if (price.tone === 'unknown') return null
   return (
-    <span className={cn('t-small', price.tone === 'free' ? 'font-semibold text-free' : price.tone === 'paid' ? 'font-semibold text-ink' : 'text-text-muted', className)}>
+    <span className={cn('t-small', price.tone === 'free' ? 'font-semibold text-free' : 'font-semibold text-ink', className)}>
       {price.label}
     </span>
   )
 }
 
-export function EventCard({ event, variant = 'row', className, priority, now = new Date(), showSave = true, timeOnly = false, dateBox = false }: EventCardProps) {
+export function EventCard({ event, variant = 'row', className, priority, now = new Date(), showSave = true, timeOnly = false, dateBox = false, hideVenue = false }: EventCardProps) {
+  const title = typo(event.title)
   const href = eventHref(event)
   const when = whenLabel(event, now, timeOnly)
-  const where = whereLabel(event)
+  const where = hideVenue ? null : whereLabel(event)
   const hot = /^(Ce soir|En ce moment|Dernier jour|Plus que|Dans \d)/.test(when)
   const badge = urgencyBadge(event, now)
   const catSlug = event.category?.slug
@@ -128,11 +134,6 @@ export function EventCard({ event, variant = 'row', className, priority, now = n
             <SaveButton eventId={event.id} />
           </div>
         )}
-        {event.isNew && (
-          <div className="absolute left-3 top-3 z-10">
-            <NewBadge onImage />
-          </div>
-        )}
         <div className="absolute inset-x-4 bottom-4 text-ink">
           <p className="t-micro text-ink-soft">
             {when}
@@ -140,7 +141,7 @@ export function EventCard({ event, variant = 'row', className, priority, now = n
           </p>
           <h3 className="t-title2 mt-1.5 line-clamp-3">
             <Link href={href} className="after:absolute after:inset-0">
-              {event.title}
+              {title}
             </Link>
           </h3>
           <p className="t-small mt-2 line-clamp-1 text-ink-soft">
@@ -161,18 +162,14 @@ export function EventCard({ event, variant = 'row', className, priority, now = n
           <EventImage
             src={event.imageUrl}
             alt=""
-            title={event.title}
+            title={title}
             sizes="(max-width: 640px) 220px, 280px"
             priority={priority}
             categorySlug={catSlug}
             className="transition-transform duration-500 ease-[var(--ease-out-quart)] group-hover:scale-[1.04]"
           />
           {dateBox && <DateBox date={new Date(event.startDate)} now={now} className="absolute left-2.5 top-2.5" />}
-          {!dateBox && (badge || event.isNew) && (
-            <span className="absolute left-2.5 top-2.5 z-10">
-              {event.isNew ? <NewBadge onImage /> : <span className="t-micro rounded-md bg-neon px-2 py-1 text-paper">{badge}</span>}
-            </span>
-          )}
+          {!dateBox && badge && <span className="t-micro absolute left-2.5 top-2.5 z-10 rounded-md bg-neon px-2 py-1 text-paper">{badge}</span>}
           {showSave && (
             <div className="absolute right-2 top-2 z-10">
               <SaveButton eventId={event.id} />
@@ -183,23 +180,11 @@ export function EventCard({ event, variant = 'row', className, priority, now = n
           {!dateBox && <p className={cn('t-small font-bold', hot ? 'text-neon' : 'text-accent')}>{when}</p>}
           <h3 className="t-body mt-0.5 line-clamp-2 font-bold leading-snug text-ink">
             <Link href={href} className="after:absolute after:inset-0 group-hover:underline group-hover:decoration-1 group-hover:underline-offset-2">
-              {event.title}
+              {title}
             </Link>
           </h3>
-          {where && (
-            <p className="t-small mt-0.5 flex min-w-0 items-center gap-1 text-text-muted">
-              <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span className="truncate">{where}</span>
-            </p>
-          )}
-          {dateBox ? (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              {event.isNew && <NewBadge />}
-              <PriceLine event={event} />
-            </div>
-          ) : (
-            <PriceLine event={event} className="mt-0.5 block" />
-          )}
+          {where && <p className="t-small mt-0.5 truncate text-text-muted">{where}</p>}
+          <PriceLine event={event} className="mt-0.5 block" />
         </div>
       </article>
     )
@@ -207,32 +192,33 @@ export function EventCard({ event, variant = 'row', className, priority, now = n
 
   // Ligne de liste.
   return (
-    <article className={cn('group relative grid grid-cols-[76px_1fr_auto] items-center gap-3 py-3', className)}>
-      <div className="relative h-[76px] w-[76px] overflow-hidden rounded-xl bg-surface">
-        <EventImage src={event.imageUrl} alt="" title={event.title} fallback="sm" sizes="76px" categorySlug={catSlug} />
+    <article className={cn('group relative grid grid-cols-[72px_1fr_auto] items-center gap-2.5 py-3', className)}>
+      <div className="relative h-[72px] w-[72px] overflow-hidden rounded-xl bg-surface">
+        <EventImage src={event.imageUrl} alt="" title={event.title} fallback="sm" sizes="72px" categorySlug={catSlug} />
       </div>
       <div className="min-w-0">
-        <p className={cn('t-small font-bold', hot ? 'text-neon' : 'text-accent')}>
-          {when}
-          {event.reason && <span className="font-semibold text-text-secondary"> · {event.reason}</span>}
+        <p className={cn('t-small flex flex-wrap gap-x-2 font-bold', hot ? 'text-neon' : 'text-accent')}>
+          <span>{when}</span>
+          <PriceLine event={event} />
+          {event.reason && <span className="font-semibold text-text-secondary">{event.reason}</span>}
         </p>
         <h3 className="t-body mt-0.5 line-clamp-2 font-bold leading-snug text-ink">
           <Link href={href} className="after:absolute after:inset-0 group-hover:underline group-hover:decoration-1 group-hover:underline-offset-2">
-            {event.title}
+            {title}
           </Link>
         </h3>
-        <p className="t-small mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-text-muted">
+        <p className="t-small mt-0.5 flex min-w-0 items-center gap-x-2.5 text-text-muted">
           {where && <span className="min-w-0 truncate">{where}</span>}
-          <PriceLine event={event} />
-          {event.distanceKm != null && <span>{event.distanceKm < 1 ? `${Math.round(event.distanceKm * 1000)} m` : `${event.distanceKm.toFixed(1).replace('.', ',')} km`}</span>}
+          {event.distanceKm != null && <span className="shrink-0">{event.distanceKm < 1 ? `${Math.round(event.distanceKm * 1000)} m` : `${event.distanceKm.toFixed(1).replace('.', ',')} km`}</span>}
         </p>
-        {event.isNew && (
-          <p className="mt-1.5">
-            <NewBadge />
-          </p>
-        )}
       </div>
-      {showSave ? <SaveButton eventId={event.id} appearance="plain" /> : <span aria-hidden />}
+      {showSave ? (
+        <div className="-mr-2.5">
+          <SaveButton eventId={event.id} appearance="plain" />
+        </div>
+      ) : (
+        <span aria-hidden />
+      )}
     </article>
   )
 }

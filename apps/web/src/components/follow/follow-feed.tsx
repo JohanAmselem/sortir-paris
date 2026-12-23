@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { ArrowRight, BellRing, Clock } from 'lucide-react'
 import { EventList } from '@/components/events/blocks'
+import { spacedHours } from '@/lib/agenda-view'
 import { formatWhen } from '@/lib/paris-time'
 import type { FollowGroup, LastDate } from '@/lib/follows'
 import { MarkSeenButton } from './mark-seen-button'
@@ -46,7 +47,7 @@ export function LastDates({ items, now }: { items: LastDate[]; now: Date }) {
             <span className="min-w-0 flex-1">
               <span className="t-body block truncate font-semibold text-ink">{event.title}</span>
               <span className="t-small block truncate text-text-secondary">
-                {formatWhen(event, now)}
+                {spacedHours(formatWhen(event, now))}
                 {event.venue && ` · ${event.venue.name}`} · tu suis {follow.label}
               </span>
             </span>

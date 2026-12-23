@@ -14,19 +14,19 @@ function Tile({ on, onClick, children, className }: { on: boolean; onClick: () =
       aria-pressed={on}
       onClick={onClick}
       className={cn(
-        't-body flex min-h-12 items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-left font-semibold transition-colors',
-        on ? 'border-accent bg-accent-soft text-accent' : 'border-border-strong bg-surface text-ink hover:border-ink',
+        't-small inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 font-semibold transition-colors',
+        on ? 'border-ink bg-ink text-paper' : 'border-border-strong text-ink hover:border-ink',
         className
       )}
     >
+      {on && <Check className="h-4 w-4 shrink-0" aria-hidden />}
       {children}
-      <Check className={cn('h-4 w-4 shrink-0', !on && 'invisible')} aria-hidden />
     </button>
   )
 }
 
 /**
- * Les goûts, en tuiles : ce qui plaît, le style de musique (seulement si la
+ * Les goûts, en pastilles : ce qui plaît, le style de musique (seulement si la
  * musique est choisie), puis quartiers et budget, repliés et facultatifs.
  */
 export function TastesPicker({ value, onChange }: { value: Tastes; onChange: (t: Tastes) => void }) {
@@ -38,7 +38,7 @@ export function TastesPicker({ value, onChange }: { value: Tastes; onChange: (t:
     <div className="space-y-6">
       <fieldset>
         <legend className="t-title3 text-ink">Ce que tu aimes</legend>
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <div className="mt-3 flex flex-wrap gap-2">
           {CATEGORIES.map((c) => (
             <Tile
               key={c.slug}
@@ -62,7 +62,7 @@ export function TastesPicker({ value, onChange }: { value: Tastes; onChange: (t:
         <fieldset>
           <legend className="t-title3 text-ink">Quelle musique ?</legend>
           <p className="t-small mt-1 text-text-muted">Rien de coché : tous les styles.</p>
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className="mt-3 flex flex-wrap gap-2">
             {GENRES.map((g) => (
               <Tile key={g.slug} on={value.genres.includes(g.slug)} onClick={() => set({ genres: toggle(value.genres, g.slug) })}>
                 {g.label}
@@ -105,7 +105,7 @@ export function TastesPicker({ value, onChange }: { value: Tastes; onChange: (t:
           </fieldset>
           <fieldset>
             <legend className="t-small font-semibold text-text-secondary">Ton budget</legend>
-            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="mt-2 flex flex-wrap gap-2">
               {BUDGETS.map((b) => (
                 <Tile key={b.value} on={value.budget === b.value} onClick={() => set({ budget: b.value })}>
                   {b.label}

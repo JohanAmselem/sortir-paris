@@ -1,13 +1,12 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { Bookmark, ChevronRight, Mic2, Settings, UserX } from 'lucide-react'
+import { Bookmark, ChevronRight, Mic2, Settings } from 'lucide-react'
 import { requireUser } from '@/lib/member/api'
 import { getMemberOverview } from '@/lib/member/member'
 import { getFollowFeed } from '@/lib/member/follows'
 import { bucketNow } from '@/lib/events/query'
 import { LogoutButton } from './_components/logout-button'
 import { FollowsSection } from './_components/follows-section'
-import { AlertsPromoCard } from '@/components/follow/alerts-promo-card'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,8 +14,6 @@ export const metadata: Metadata = {
   title: 'Mon compte',
   robots: { index: false, follow: false },
 }
-
-const dateFmt = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', month: 'long', year: 'numeric' })
 
 export default async function ComptePage() {
   const user = await requireUser('/compte')
@@ -27,19 +24,15 @@ export default async function ComptePage() {
 
   const links = [
     { href: '/mes-sorties', icon: Bookmark, label: 'Mes sorties', desc: overview ? `${overview.upcomingSaved} à venir` : 'Gardées et « J’y vais »' },
-    { href: '/compte/artistes', icon: Mic2, label: 'Mes artistes', desc: 'Nouvelles dates, billetteries, rappels' },
-    { href: '/compte/parametres', icon: Settings, label: 'Réglages', desc: 'Catégories, quartiers, compte' },
-    { href: '/suppression-compte', icon: UserX, label: 'Supprimer mon compte', desc: 'Et toutes mes données' },
+    { href: '/compte/artistes', icon: Mic2, label: 'Mes artistes', desc: artistCount > 0 ? `${artistCount} suivi${artistCount > 1 ? 's' : ''}, alertes et rappels` : 'Alertes et rappels' },
+    { href: '/compte/parametres', icon: Settings, label: 'Réglages', desc: 'Goûts, lettre, agenda, compte' },
   ]
 
   return (
     <div className="mx-auto max-w-3xl px-4 pb-10 pt-6 md:pt-10">
       <header className="min-w-0">
         <h1 className="t-display truncate text-ink">{name}</h1>
-        <p className="t-small mt-1 truncate text-text-secondary">
-          {user.email}
-          {overview?.memberSince && ` · membre depuis ${dateFmt.format(new Date(overview.memberSince))}`}
-        </p>
+        <p className="t-small mt-1 break-words text-text-secondary">{user.email}</p>
       </header>
 
       <nav aria-label="Mon compte" className="mt-8">
@@ -61,18 +54,6 @@ export default async function ComptePage() {
           })}
         </ul>
       </nav>
-
-      <AlertsPromoCard
-        member
-        className="mt-6"
-        text={
-          feed.error
-            ? undefined
-            : artistCount > 0
-              ? `${artistCount} artiste${artistCount > 1 ? 's' : ''} suivi${artistCount > 1 ? 's' : ''} : nouvelles dates à Paris, billetteries, rappel la veille.`
-              : 'Ajoute tes artistes : on te prévient dès qu’ils annoncent une date à Paris.'
-        }
-      />
 
       <FollowsSection feed={feed} now={now} />
 

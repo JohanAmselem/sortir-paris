@@ -29,7 +29,7 @@ export default async function NewsletterPage({ searchParams }: { searchParams: P
       <section className="mx-auto max-w-2xl">
         <h1 className="t-display text-ink">La lettre Paname</h1>
         <p className="t-body mt-3 text-text-secondary">
-          Dis ce que tu aimes. Chaque jeudi, tu reçois tes sorties de la semaine, celles des semaines à venir et les grandes dates à réserver tôt.
+          Dis ce que tu aimes. Chaque jeudi, tu reçois les sorties qui te ressemblent.
         </p>
         {confirmation && (
           <p role="status" className={`t-body mt-6 rounded-xl p-4 font-semibold ${confirmation.ok ? 'bg-accent-soft text-accent' : 'bg-neon-soft text-ink'}`}>

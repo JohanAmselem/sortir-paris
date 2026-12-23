@@ -146,7 +146,7 @@ export default async function MesSortiesPage({ searchParams }: Props) {
       )}
 
       {!showPast && (upcoming.length > 1 || (invites?.invites.length ?? 0) + (polls?.length ?? 0) > 0) && (
-        <section aria-labelledby="invites-titre" className="mt-12">
+        <section aria-labelledby="invites-titre" className="mt-10">
           <h2 id="invites-titre" className="t-title2 text-ink">
             On y va ?
           </h2>
@@ -183,8 +183,8 @@ export default async function MesSortiesPage({ searchParams }: Props) {
         </section>
       )}
 
-      <section aria-labelledby="artistes-titre" className="mt-12">
-        <div className="flex items-end justify-between gap-4">
+      <section aria-labelledby="artistes-titre" className="mt-10">
+        <div className="flex items-center justify-between gap-4">
           <h2 id="artistes-titre" className="t-title2 text-ink">
             Mes artistes
           </h2>
@@ -244,24 +244,11 @@ export default async function MesSortiesPage({ searchParams }: Props) {
         )}
         {artistFollows.length === 0 && (
           <p className="t-small mt-3 text-text-secondary">
-            Suis tes artistes : une alerte dès qu’ils annoncent une date à Paris.{' '}
-            <Link href="/alertes-concerts" className="font-semibold text-accent underline underline-offset-2">
-              Alertes concerts
-            </Link>
+            Une alerte dès qu’ils annoncent une date à Paris.
           </p>
         )}
       </section>
 
-      <nav aria-label="Compte" className="mt-10 grid gap-2 sm:grid-cols-2">
-        <Link href="/compte/parametres" className="t-body flex min-h-14 items-center justify-between rounded-2xl border border-border bg-surface px-4 font-semibold text-ink hover:border-border-strong">
-          Mes goûts, ma lettre, mon agenda
-          <ChevronRight className="h-4 w-4 text-text-muted" aria-hidden />
-        </Link>
-        <Link href="/compte/artistes#alertes" className="t-body flex min-h-14 items-center justify-between rounded-2xl border border-border bg-surface px-4 font-semibold text-ink hover:border-border-strong">
-          Mes alertes et rappels
-          <ChevronRight className="h-4 w-4 text-text-muted" aria-hidden />
-        </Link>
-      </nav>
     </div>
   )
 }

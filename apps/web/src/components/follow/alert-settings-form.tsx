@@ -127,11 +127,11 @@ export function AlertSettingsForm({
     }
   }
 
-  const toggle = (key: Key, label: string, desc: string, disabled = false) => (
+  const toggle = (key: Key, label: string, desc: string | null, disabled = false) => (
     <li className="flex min-h-[60px] items-center gap-4 px-4 py-3">
       <span className="min-w-0 flex-1">
         <span className="t-body block font-semibold text-ink">{label}</span>
-        <span className="t-small block text-text-secondary">{desc}</span>
+        {desc && <span className="t-small block text-text-secondary">{desc}</span>}
       </span>
       <button
         type="button"
@@ -141,7 +141,7 @@ export function AlertSettingsForm({
         disabled={disabled}
         onClick={() => save({ [key]: !settings[key] })}
         className={cn(
-          'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
+          'relative inline-flex h-7 w-12 after:absolute after:-inset-2 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
           settings[key] ? 'bg-accent' : 'bg-border-strong'
         )}
       >
@@ -157,9 +157,9 @@ export function AlertSettingsForm({
         {toggle(
           'emailEnabled',
           'Par e-mail',
-          emailAvailable ? 'Un seul e-mail qui regroupe tout, jamais deux fois la même alerte.' : 'Les e-mails d’alerte arrivent très bientôt.'
+          emailAvailable ? null : 'Les e-mails d’alerte arrivent très bientôt.'
         )}
-        {toggle('pushEnabled', 'Notifications', 'Sur les appareils où tu les as activées.', !vapidPublicKey)}
+        {toggle('pushEnabled', 'Notifications', null, !vapidPublicKey)}
       </ul>
 
       <div className="mt-3 rounded-2xl border border-border bg-surface px-4 py-3">
@@ -185,7 +185,7 @@ export function AlertSettingsForm({
               type="button"
               onClick={disableDevice}
               disabled={deviceBusy}
-              className="t-small inline-flex h-10 items-center gap-1.5 rounded-full px-3 font-semibold text-text-secondary hover:bg-surface-hover hover:text-ink"
+              className="t-small inline-flex h-11 items-center gap-1.5 rounded-full px-3 font-semibold text-text-secondary hover:bg-surface-hover hover:text-ink"
             >
               {deviceBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
               Couper sur cet appareil
@@ -206,11 +206,11 @@ export function AlertSettingsForm({
 
       <h3 className="t-micro mt-6 font-semibold text-text-muted">Quand</h3>
       <ul className="mt-2 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
-        {toggle('notifyNewDate', 'Nouvelle date', 'Un artiste que tu suis annonce un concert à Paris.')}
-        {toggle('notifyOnSale', 'Ouverture de la billetterie', 'Le jour où les places sont mises en vente.')}
-        {toggle('notifyReminder', 'Rappel la veille', 'La veille d’une sortie où tu as dit « J’y vais ».')}
-        {toggle('notifySearch', 'Mes recherches', 'Les nouvelles sorties qui correspondent, une fois par jour au plus.')}
-        {toggle('notifyEnding', 'Bientôt fini', 'Quelques jours avant la fin d’une expo que tu as gardée.')}
+        {toggle('notifyNewDate', 'Nouvelle date', null)}
+        {toggle('notifyOnSale', 'Ouverture de la billetterie', null)}
+        {toggle('notifyReminder', 'Rappel la veille', 'Pour tes « J’y vais »')}
+        {toggle('notifySearch', 'Mes recherches', 'Une fois par jour au plus')}
+        {toggle('notifyEnding', 'Bientôt fini', 'Pour les expos gardées')}
       </ul>
 
       {error && (

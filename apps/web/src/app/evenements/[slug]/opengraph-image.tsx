@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og'
 import { getEventBySlug } from '@/lib/events/detail'
+import { spacedHours } from '@/lib/agenda-view'
 import { formatWhen } from '@/lib/paris-time'
 import { formatPrice } from '@/lib/format'
 import { SITE_URL } from '@/lib/site'
@@ -18,7 +19,7 @@ export default async function OGImage({ params }: { params: Promise<{ slug: stri
   const e = await getEventBySlug(slug).catch(() => null)
 
   const title = e?.title ?? 'Que faire à Paris ce soir ?'
-  const when = e ? formatWhen(e) : ''
+  const when = e ? spacedHours(formatWhen(e)) : ''
   const where = e?.venue ? `${e.venue.name}${e.venue.arrondissement ? ` · ${e.venue.arrondissement}` : ''}` : ''
   const price = e ? formatPrice(e) : null
 

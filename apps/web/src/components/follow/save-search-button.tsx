@@ -50,7 +50,7 @@ export function SaveSearchButton({ params, label }: { params: string; label: str
         className="t-small inline-flex min-h-11 items-center gap-2 font-semibold text-accent hover:underline disabled:opacity-60"
       >
         {state === 'busy' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <BellPlus className="h-4 w-4" aria-hidden />}
-        M’alerter des nouveautés
+        M’alerter
       </button>
       {error && (
         <p role="alert" className="t-small text-error">

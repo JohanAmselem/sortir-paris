@@ -52,7 +52,7 @@ export function EventImage({ src, alt, sizes, categorySlug, title, fallback = 'm
           <span
             className={cn(
               'break-words text-ink',
-              fallback === 'sm' ? 't-micro line-clamp-3' : fallback === 'md' ? 't-title2 mt-1 line-clamp-3 uppercase' : 't-display mt-2 line-clamp-4 uppercase'
+              fallback === 'sm' ? 'line-clamp-3 text-[0.6875rem] font-bold uppercase leading-tight' : fallback === 'md' ? 't-title2 mt-1 line-clamp-3 uppercase' : 't-display mt-2 line-clamp-4 uppercase'
             )}
           >
             {title || cat?.plural || 'Paris'}

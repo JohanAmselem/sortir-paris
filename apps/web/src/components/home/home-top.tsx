@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRef, useState } from 'react'
-import { Dices, Loader2 } from 'lucide-react'
+import { ChevronRight, Dices, Loader2 } from 'lucide-react'
 import { EventCard } from '@/components/events/event-card'
 import { SectionHeader } from '@/components/events/blocks'
 import { SiteSearch } from '@/components/search/site-search'
@@ -68,7 +68,7 @@ export function HomeTop({ initial, dateLines, nowIso, failed = false }: HomeTopP
     }
   }
 
-  const pill = 't-small inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 font-semibold transition-colors min-[390px]:px-3 md:px-4'
+  const pill = 't-small inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 font-semibold transition-colors min-[400px]:px-3 md:px-4'
 
   return (
     <>
@@ -81,7 +81,7 @@ export function HomeTop({ initial, dateLines, nowIso, failed = false }: HomeTopP
           {slice.count > 0 && ` · ${countLabel(slice.count)} ${current.suffix}`}
         </p>
         <SiteSearch size="lg" className="mt-5 max-w-2xl" id="recherche-accueil" />
-        <div role="group" aria-label="Quand ?" className="scrollbar-hide -mx-4 mt-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:gap-2">
+        <div role="group" aria-label="Quand ?" className="scrollbar-hide -mx-4 mt-4 flex gap-1 overflow-x-auto px-4 pb-1 md:gap-2">
           {WHENS.map((w) => (
             <button
               key={w.id}
@@ -101,9 +101,10 @@ export function HomeTop({ initial, dateLines, nowIso, failed = false }: HomeTopP
             Près de moi
           </Link>
         </div>
-        <Link href="/trois-choix" className="t-small mt-2 inline-flex min-h-11 items-center gap-1.5 font-semibold text-accent hover:text-accent-hover">
-          <Dices className="h-5 w-5" aria-hidden />
-          Trois choix selon ton budget et ton trajet
+        <Link href="/trois-choix" className="mt-3 flex min-h-14 max-w-2xl items-center gap-3 rounded-2xl bg-accent-soft px-4 py-2.5 text-ink transition-colors hover:bg-accent/25">
+          <Dices className="h-6 w-6 shrink-0 text-accent" aria-hidden />
+          <span className="t-body min-w-0 flex-1 font-semibold leading-snug">Tu hésites ? Trois sorties selon ton budget</span>
+          <ChevronRight className="h-5 w-5 shrink-0 text-accent" aria-hidden />
         </Link>
         {error && (
           <p className="t-small mt-2 text-error" role="alert">
@@ -112,7 +113,7 @@ export function HomeTop({ initial, dateLines, nowIso, failed = false }: HomeTopP
         )}
       </section>
 
-      <section aria-labelledby="choix-titre" className="px-4 pt-10">
+      <section aria-labelledby="choix-titre" className="px-4 pt-8">
         <SectionHeader id="choix-titre" title="Notre choix" href={current.href} linkLabel={`Tout ${current.suffix}`} />
         {slice.picks.length === 0 ? (
           !(failed && when === initial.when) && (

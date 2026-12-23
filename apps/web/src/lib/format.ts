@@ -127,3 +127,8 @@ export function cardPrice(p: PriceInfo): { label: string; tone: PriceTone; from:
   const from = formatEuros(min)
   return { label: min < max ? `dès ${from}` : from, tone, from }
 }
+
+/** Espaces insécables du français : jamais un guillemet ou un « ! » seul à la ligne. */
+export function typo(s: string): string {
+  return s.replace(/«\s*/g, '«\u00a0').replace(/\s*»/g, '\u00a0»').replace(/ (?=[!?:;€])/g, '\u00a0')
+}

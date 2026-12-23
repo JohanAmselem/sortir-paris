@@ -29,7 +29,7 @@ export function ForYou() {
 
   if (!found) return null
   return (
-    <section aria-labelledby="pour-toi-titre" className="px-4 pt-12">
+    <section aria-labelledby="pour-toi-titre" className="px-4 pt-10">
       <SectionHeader id="pour-toi-titre" title="Pour toi" href={member ? '/compte/parametres' : '/newsletter'} linkLabel="Mes goûts" />
       <EventRail events={found.events.slice(0, 8)} now={found.at} className="mt-4" />
     </section>

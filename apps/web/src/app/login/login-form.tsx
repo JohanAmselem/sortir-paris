@@ -22,7 +22,7 @@ export function LoginForm({ next, authError }: { next: string; authError: boolea
     setError('')
     const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: callbackUrl(next) } })
     if (error) {
-      setError('Connexion Google indisponible pour l’instant. Essaie par email.')
+      setError('Connexion Google indisponible pour l’instant. Essaie par e-mail.')
       setLoading(null)
     }
   }
@@ -31,7 +31,7 @@ export function LoginForm({ next, authError }: { next: string; authError: boolea
     e.preventDefault()
     const value = email.trim()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-      setError('Cette adresse email ne semble pas valide.')
+      setError('Cette adresse e-mail ne semble pas valide.')
       return
     }
     setLoading('email')
@@ -85,13 +85,13 @@ export function LoginForm({ next, authError }: { next: string; authError: boolea
 
       <div className="t-small my-6 flex items-center gap-3 text-text-muted" aria-hidden>
         <span className="h-px flex-1 bg-border" />
-        ou par email
+        ou par e-mail
         <span className="h-px flex-1 bg-border" />
       </div>
 
       <form onSubmit={magicLink} noValidate>
         <label htmlFor="login-email" className="t-small block font-semibold text-ink">
-          Ton adresse email
+          Ton adresse e-mail
         </label>
         <input
           id="login-email"

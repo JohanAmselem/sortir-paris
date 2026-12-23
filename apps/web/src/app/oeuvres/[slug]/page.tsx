@@ -13,6 +13,7 @@ import { followableFromTitle } from '@/lib/follows'
 import { bucketNow } from '@/lib/events/query'
 import { getWorkDates, WORK_DATES_LIMIT, type WorkRow } from '@/lib/events/works'
 import { bestWorkImage, bestWorkText, bestWorkTitle, groupWorkByVenue, WORK_SLUG_RE } from '@/lib/events/works-utils'
+import { spacedHours } from '@/lib/agenda-view'
 import { effectiveEnd, formatWhen } from '@/lib/paris-time'
 import { formatPrice, safeUrl } from '@/lib/format'
 import { safeJsonLd } from '@/lib/json-ld'
@@ -243,7 +244,7 @@ export default async function WorkPage({ params }: Props) {
                   href={`/evenements/${d.slug}`}
                   className="t-small inline-flex min-h-10 items-center rounded-full border border-border-strong bg-surface px-3 font-semibold text-ink transition-colors hover:border-ink"
                 >
-                  {formatWhen(d, now)}
+                  {spacedHours(formatWhen(d, now))}
                 </Link>
               </li>
             )

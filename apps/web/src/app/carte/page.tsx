@@ -30,7 +30,7 @@ export default async function CartePage({ searchParams }: Props) {
       : null
 
   return (
-    <div className="relative">
+    <div className="relative" data-plein-ecran>
       <h1 className="sr-only">Carte des sorties à Paris</h1>
       <div className="h-[calc(100dvh-3.5rem-4rem-env(safe-area-inset-bottom))] md:h-[calc(100dvh-4rem)]">
         <MapWrapper

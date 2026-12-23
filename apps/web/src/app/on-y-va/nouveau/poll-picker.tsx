@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import { PollButton } from '@/components/events/poll-button'
+import { Check } from 'lucide-react'
+import { spacedHours } from '@/lib/agenda-view'
 import { formatWhen } from '@/lib/paris-time'
 import type { CardEvent } from '@/lib/events/types'
 import { cn } from '@/lib/utils'
@@ -19,10 +21,13 @@ export function PollPicker({ events, nowIso }: { events: CardEvent[]; nowIso: st
           return (
             <li key={e.id}>
               <label className={cn('flex min-h-14 cursor-pointer items-center gap-3 py-3', full && 'cursor-default opacity-50')}>
-                <input type="checkbox" checked={on} disabled={full} onChange={() => toggle(e.id)} className="h-5 w-5 shrink-0 accent-accent" />
+                <input type="checkbox" checked={on} disabled={full} onChange={() => toggle(e.id)} className="peer sr-only" />
+                <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent', on ? 'border-accent bg-accent text-paper' : 'border-border-strong')} aria-hidden>
+                  {on && <Check className="h-4 w-4" strokeWidth={3} />}
+                </span>
                 <span className="min-w-0">
                   <span className="t-body line-clamp-2 block font-semibold text-ink">{e.title}</span>
-                  <span className="t-small block truncate text-text-muted">{[formatWhen(e, now), e.venue?.name].filter(Boolean).join(' · ')}</span>
+                  <span className="t-small block truncate text-text-muted">{[spacedHours(formatWhen(e, now)), e.venue?.name].filter(Boolean).join(' · ')}</span>
                 </span>
               </label>
             </li>

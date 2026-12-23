@@ -24,6 +24,8 @@ export interface DayListProps {
   /** Compteurs exacts par jour (mois choisi), sinon on compte ce qui est chargé. */
   dayCounts?: Record<string, number>
   categories?: string[]
+  /** Page d'un lieu : ne pas répéter son nom à chaque ligne. */
+  hideVenue?: boolean
   className?: string
 }
 
@@ -46,6 +48,7 @@ export function DayList({
   groupBy = 'day',
   dayCounts,
   categories = [],
+  hideVenue = false,
   className,
 }: DayListProps) {
   const [items, setItems] = useState<CardEvent[]>(initial)
@@ -109,10 +112,10 @@ export function DayList({
               <span className="t-body font-bold text-ink">{g.label}</span>
               {n != null && <span className="t-small shrink-0 text-text-muted">{countLabel(n, categories)}</span>}
             </h2>
-            <ul className="divide-y divide-border">
+            <ul className="divide-y divide-border lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0">
               {g.events.map((e) => (
                 <li key={e.id}>
-                  <EventCard event={e} variant="row" now={now} timeOnly={groupBy === 'day' && g.key !== ONGOING_KEY} />
+                  <EventCard event={e} variant="row" now={now} timeOnly={g.key !== ONGOING_KEY} hideVenue={hideVenue} />
                 </li>
               ))}
             </ul>

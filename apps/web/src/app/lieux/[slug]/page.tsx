@@ -97,7 +97,6 @@ export default async function VenuePage({ params }: Props) {
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <FollowButton target={{ kind: 'venue', venueId: venue.id, name: venue.name }} label="Suivre ce lieu" className="items-start" />
-          <p className="t-small text-text-muted">Une alerte dès qu’une nouvelle date est annoncée.</p>
         </div>
       </PageIntro>
 
@@ -124,6 +123,7 @@ export default async function VenuePage({ params }: Props) {
         <DayList
           className="mt-1"
           endpoint="events"
+          hideVenue
           initial={page.events}
           nextOffset={page.hasMore ? page.events.length : null}
           params={new URLSearchParams({ venue: slug, sort: 'soon' }).toString()}

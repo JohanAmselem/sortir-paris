@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowRight, BellRing } from 'lucide-react'
+import { BellRing, ChevronRight } from 'lucide-react'
 import { ForYou } from '@/components/home/for-you'
 import { LetterBlock } from '@/components/letter/letter-signup'
 import { getDeadlines } from '@/lib/deadlines'
@@ -75,8 +75,6 @@ export default async function HomePage() {
   }
   const deadlines: DeadlinesResponse = await getDeadlines().catch(() => ({ ending: [], toBook: [] }))
   const now = home.generatedAt ? new Date(home.generatedAt) : new Date()
-  const lastBig = home.bigDates.at(-1)
-  const bigUntil = lastBig ? parisParts(new Date(lastBig.startDate)).year : null
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -101,7 +99,7 @@ export default async function HomePage() {
       <ForYou />
 
       {home.envies.length > 0 && (
-        <section aria-labelledby="envies-titre" className="px-4 pt-12">
+        <section aria-labelledby="envies-titre" className="px-4 pt-10">
           <SectionHeader id="envies-titre" title="Par envie" />
           <ul className="mt-4 grid grid-cols-3 gap-2 md:grid-cols-6 md:gap-3">
             {home.envies.map((t) => (
@@ -118,18 +116,17 @@ export default async function HomePage() {
       )}
 
       {home.weekend.length > 0 && (
-        <section aria-labelledby="weekend-titre" className="px-4 pt-12">
+        <section aria-labelledby="weekend-titre" className="px-4 pt-10">
           <SectionHeader id="weekend-titre" title="Ce week-end" href="/ce-week-end" linkLabel="Tout le week-end" />
           <EventRail events={home.weekend.slice(0, 8)} now={now} className="mt-4" />
         </section>
       )}
 
       {home.bigDates.length > 0 && (
-        <section aria-labelledby="grosses-dates-titre" className="px-4 pt-12">
+        <section aria-labelledby="grosses-dates-titre" className="px-4 pt-10">
           <SectionHeader
             id="grosses-dates-titre"
             title="Les grosses dates"
-            sub={bigUntil && bigUntil > parisParts(now).year ? `Les grandes salles, jusqu’en ${bigUntil}` : 'Les grandes salles, des mois à l’avance'}
             href="/agenda"
             linkLabel="Agenda"
           />
@@ -138,41 +135,27 @@ export default async function HomePage() {
       )}
 
       {deadlines.toBook.length >= 3 && (
-        <section aria-labelledby="reserver-titre" className="px-4 pt-12">
+        <section aria-labelledby="reserver-titre" className="px-4 pt-10">
           <SectionHeader id="reserver-titre" title="À réserver" sub="La billetterie vient d’ouvrir, ou ouvre bientôt" />
           <EventRail events={deadlines.toBook.slice(0, 8).map((d) => d.event)} now={now} dateBox className="mt-4" />
         </section>
       )}
 
       {deadlines.ending.length > 0 && (
-        <section aria-labelledby="fini-titre" className="px-4 pt-12">
-          <SectionHeader id="fini-titre" title="Bientôt fini" sub="Derniers jours pour y aller" href="/agenda?affiche=1" />
-          <EventList events={deadlines.ending.slice(0, 6)} now={now} className="mt-2 md:grid md:grid-cols-2 md:gap-x-8 md:divide-y-0" />
+        <section aria-labelledby="fini-titre" className="px-4 pt-10">
+          <SectionHeader id="fini-titre" title="Bientôt fini" href="/agenda?affiche=1" />
+          <EventList events={deadlines.ending.slice(0, 4)} now={now} className="mt-2 md:grid md:grid-cols-2 md:gap-x-8 md:divide-y-0" />
         </section>
       )}
 
-      <LetterBlock source="accueil" className="mx-4 mt-14" />
+      <LetterBlock source="accueil" className="mx-4 mt-12" />
 
-      <section aria-labelledby="alertes-titre" className="px-4 pt-12">
-        <div className="overflow-hidden rounded-2xl bg-linear-to-br from-accent-strong/55 via-night-soft to-surface p-6 md:flex md:items-center md:justify-between md:gap-8 md:p-8">
-          <div>
-            <p className="t-micro flex items-center gap-2 text-accent-glow">
-              <BellRing className="h-4 w-4" aria-hidden /> Alertes concerts
-            </p>
-            <h2 id="alertes-titre" className="t-title2 mt-2 text-ink">
-              Ne rate plus tes artistes
-            </h2>
-            <p className="t-body mt-2 max-w-md text-ink-soft">Une notification dès qu’ils annoncent une date à Paris, et la veille du concert. Gratuit.</p>
-          </div>
-          <Link
-            href="/alertes-concerts"
-            className="t-body mt-5 inline-flex h-12 shrink-0 items-center gap-2 rounded-full bg-ink px-5 font-bold text-paper transition-colors hover:bg-ink-soft md:mt-0"
-          >
-            Choisir mes artistes
-            <ArrowRight className="h-4 w-4" aria-hidden />
-          </Link>
-        </div>
-      </section>
+      <Link href="/alertes-concerts" className="mx-4 mt-3 flex min-h-16 items-center gap-3 rounded-2xl border border-border bg-surface px-5 py-3 transition-colors hover:border-border-strong">
+        <BellRing className="h-5 w-5 shrink-0 text-accent" aria-hidden />
+        <span className="t-body min-w-0 flex-1 font-semibold leading-snug text-ink">Sois prévenu quand tes artistes passent à Paris</span>
+        <ChevronRight className="h-5 w-5 shrink-0 text-text-muted" aria-hidden />
+      </Link>
+
     </div>
   )
 }

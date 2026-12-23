@@ -232,6 +232,11 @@ export function formatHour(date: Date): string {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+/** « 19h45 » → « 19 h 45 », comme partout ailleurs sur le site. */
+export function spacedHours(s: string): string {
+  return s.replace(/(\d{1,2})h(\d{2})?\b/g, (_, h: string, m?: string) => (m ? `${h}\u00a0h\u00a0${m}` : `${h}\u00a0h`))
+}
+
 /** « 1 mars » → « 1er mars » (typographie française). */
 export function premier(s: string): string {
   return s.replace(/(^|\s)1 (?=\p{Ll})/gu, '$11er ')

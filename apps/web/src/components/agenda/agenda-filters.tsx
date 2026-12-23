@@ -53,7 +53,7 @@ export function AgendaFilters({ state, whenLabel, months }: { state: URLSearchPa
           </>
         )}
       </Menu>
-      <Menu label={more ? `Filtres (${more})` : 'Filtres'} title="Filtres" active={more > 0}>
+      <Menu label={more ? `Filtres · ${more}` : 'Filtres'} title="Filtres" active={more > 0}>
         <Heading first>Prix</Heading>
         <Options
           items={[
@@ -105,7 +105,7 @@ function Menu({ label, active, title, children }: { label: string; active: boole
     <details name="agenda-filtre" className="group min-w-0">
       <summary
         className={cn(
-          't-small flex h-11 cursor-pointer list-none items-center justify-center gap-1 rounded-full border px-3 font-semibold transition-colors sm:px-4 [&::-webkit-details-marker]:hidden',
+          't-small flex h-11 cursor-pointer list-none items-center justify-center gap-1 rounded-full border px-2 font-semibold transition-colors sm:px-4 [&::-webkit-details-marker]:hidden',
           active ? 'border-ink bg-ink text-paper' : 'border-border-strong text-ink hover:border-ink'
         )}
       >

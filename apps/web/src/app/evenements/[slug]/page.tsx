@@ -2,14 +2,13 @@ import type { Metadata } from 'next'
 import type { EventQuery } from '@/lib/events/types'
 import Link from 'next/link'
 import { notFound, permanentRedirect } from 'next/navigation'
-import { ArrowRight, BellRing, CalendarDays, CalendarPlus, MapPin, Ticket } from 'lucide-react'
+import { ArrowRight, BellRing, CalendarDays, MapPin, Ticket } from 'lucide-react'
 import { EventImage } from '@/components/ui/event-image'
 import { SaveButton } from '@/components/events/save-button'
 import { ShareButton } from '@/components/ui/share-button'
 import { ViewTracker } from '@/components/events/view-tracker'
 import { AttendButton } from '@/components/events/attend-button'
 import { InviteButton } from '@/components/events/invite-button'
-import { KeepHint } from '@/components/events/keep-hint'
 import { LetterBlock } from '@/components/letter/letter-signup'
 import { FollowButton } from '@/components/follow/follow-button'
 import { followableFromTitle } from '@/lib/follows'
@@ -22,8 +21,8 @@ import { safeGetWorkDates } from '@/lib/events/works'
 import { WORK_CATEGORIES, isGenericWorkSlug, workSlug } from '@/lib/events/works-utils'
 import { bucketNow, diversify, safeQueryEvents } from '@/lib/events/query'
 import { effectiveEnd, formatCountdown, formatFullWhen, formatLongDay, formatShortDay, isLongRun, parisISODate, parisMonthKey, urgencyBadge } from '@/lib/paris-time'
-import { formatHour, monthTitle, premier } from '@/lib/agenda-view'
-import { cardPrice, formatEuros, formatPrice, looksCancelled, safeUrl, sourceLabel } from '@/lib/format'
+import { formatHour, premier } from '@/lib/agenda-view'
+import { cardPrice, formatEuros, formatPrice, looksCancelled, safeUrl, sourceLabel, typo } from '@/lib/format'
 import { safeJsonLd } from '@/lib/json-ld'
 import { absoluteUrl } from '@/lib/site'
 
@@ -160,10 +159,10 @@ function eventJsonLd(e: EventDetail, past: boolean) {
 /** « 38,50 € à 66 € », « 25 € », « Gratuit », « Prix sur la billetterie ». */
 function priceFact(e: EventDetail): { primary: string; secondary: string | null; tone: 'free' | 'paid' | 'unknown' } {
   const p = cardPrice(e)
-  if (p.tone !== 'paid') return { primary: p.label, secondary: p.tone === 'free' ? 'Annoncé gratuit par l’organisateur' : 'Le prix n’est pas communiqué', tone: p.tone }
+  if (p.tone !== 'paid') return { primary: p.label, secondary: null, tone: p.tone }
   const min = Math.min(e.priceMin || e.priceMax, e.priceMax || e.priceMin)
   const max = Math.max(e.priceMin, e.priceMax)
-  return { primary: min < max ? `${formatEuros(min)} à ${formatEuros(max)}` : formatEuros(max), secondary: 'Selon la billetterie', tone: 'paid' }
+  return { primary: min < max ? `${formatEuros(min)} à ${formatEuros(max)}` : formatEuros(max), secondary: null, tone: 'paid' }
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -287,17 +286,6 @@ export default async function EventPage({ params }: Props) {
             />
             <div className="absolute inset-0 bg-linear-to-b from-surface-dark/40 via-transparent via-30% to-paper md:hidden" aria-hidden />
             <div className="absolute right-3 top-3 flex gap-2">
-              {live && (
-                <a
-                  href={googleCalendarUrl(event, now)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Ajouter à mon calendrier"
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-surface-dark/55 text-ink backdrop-blur-md hover:bg-surface-dark/75"
-                >
-                  <CalendarPlus className="h-5 w-5" aria-hidden />
-                </a>
-              )}
               <ShareButton title={event.title} className="border-0 bg-surface-dark/55 backdrop-blur-md hover:bg-surface-dark/75" />
             </div>
             {badge && <span className="t-micro absolute left-3 top-4 rounded-md bg-neon px-2 py-1 text-paper">{badge}</span>}
@@ -327,7 +315,7 @@ export default async function EventPage({ params }: Props) {
                 {soldOut && live ? ' · Complet' : ''}
               </Link>
             )}
-            <h1 className={(event.title.length > 48 ? 't-title1' : 't-display') + ' mt-1 break-words ' + (cancelled ? 'text-text-secondary line-through decoration-2' : 'text-ink')}>{event.title}</h1>
+            <h1 className={(event.title.length > 48 ? 't-title1' : 't-display') + ' mt-1 break-words ' + (cancelled ? 'text-text-secondary line-through decoration-2' : 'text-ink')}>{typo(event.title)}</h1>
 
             <div className="mt-5 border-t border-border">
               <Fact icon={<CalendarDays className="h-5 w-5" aria-hidden />} term="Quand" primary={premier(cap(whenFact.primary))} secondary={whenFact.secondary}>
@@ -380,11 +368,10 @@ export default async function EventPage({ params }: Props) {
             )}
             {live && (
               <>
-                <div className="mt-4 flex flex-wrap items-start gap-2">
-                  <AttendButton eventId={event.id} />
-                  <InviteButton eventId={event.id} />
+                <div className="mt-4 flex items-start gap-2.5">
+                  <AttendButton eventId={event.id} className="flex-1" />
+                  <InviteButton eventId={event.id} className="flex-1" />
                 </div>
-                <KeepHint className="mt-3" />
               </>
             )}
 
@@ -394,7 +381,7 @@ export default async function EventPage({ params }: Props) {
                 {text}
               </div>
             )}
-            <p className="t-small mt-3 text-text-faint">
+            <p className="t-small mt-4 text-text-muted">
               Infos :{' '}
               {safeUrl(event.sourceUrl) ? (
                 <OutboundLink href={safeUrl(event.sourceUrl)!} eventId={event.id} source={event.source} kind="source" className="underline underline-offset-2 hover:text-ink">
@@ -403,7 +390,7 @@ export default async function EventPage({ params }: Props) {
               ) : (
                 sourceLabel(event.source)
               )}{' '}
-              · horaires et prix à confirmer sur la billetterie
+              · à confirmer sur la billetterie
             </p>
 
             {followTargets.length > 0 && (
@@ -458,20 +445,19 @@ export default async function EventPage({ params }: Props) {
         </div>
 
         {event.venue && sameMonth.events.length > 0 && (
-          <section className="mt-14 px-4" aria-labelledby="meme-mois-titre">
+          <section className="mt-10 px-4" aria-labelledby="meme-mois-titre">
             <SectionHeader
               id="meme-mois-titre"
-              title="Le même mois dans ce lieu"
-              sub={`${event.venue.name} · ${monthTitle(monthKey, now).toLowerCase()}`}
+              title="Aussi dans ce lieu"
               href={`/lieux/${event.venue.slug}`}
-              linkLabel="Tout le lieu"
+              linkLabel="Tout voir"
             />
             <EventRail events={sameMonth.events} now={now} className="mt-4" />
           </section>
         )}
 
         {similarEvents.length > 0 && (
-          <section id="similaires" className="mt-14 scroll-mt-20 px-4" aria-labelledby="similaires-titre">
+          <section id="similaires" className="mt-10 scroll-mt-20 px-4" aria-labelledby="similaires-titre">
             <SectionHeader
               id="similaires-titre"
               title="Dans le même genre"
@@ -481,7 +467,7 @@ export default async function EventPage({ params }: Props) {
           </section>
         )}
 
-        <LetterBlock source="fiche" className="mx-4 mt-14" />
+        <LetterBlock source="fiche" className="mx-4 mt-10" />
       </article>
 
       {live && <BookingBar eventId={event.id} href={action.href} label={action.label} detail={bookingDetail} source={event.source} />}

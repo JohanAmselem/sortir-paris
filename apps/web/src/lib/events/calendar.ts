@@ -78,8 +78,24 @@ async function loadDayCounts(q: EventQuery, month: string): Promise<DayCount[]> 
 const cachedMonths = unstable_cache(loadMonthCounts, ['agenda-months-v1'], { revalidate: 900, tags: ['events'] })
 const cachedDays = unstable_cache(loadDayCounts, ['agenda-days-v1'], { revalidate: 900, tags: ['events'] })
 
+// La lecture la plus lourde de l'Agenda, refaite pour chaque combinaison de filtres : gardée
+// aussi en mémoire, et partagée quand plusieurs visites la demandent en même temps.
+const MONTHS_MEMORY_MS = 15 * 60_000
+const MONTHS_MEMORY_MAX = 200
+const monthsMemory = new Map<string, { at: number; counts: Promise<MonthCount[]> }>()
+
 export function getMonthCounts(q: EventQuery): Promise<MonthCount[]> {
-  return withTimeout(cachedMonths(filtersOnly(q)), STATEMENT_TIMEOUT_MS + 1500, 'monthCounts')
+  const filters = filtersOnly(q)
+  const key = JSON.stringify(filters)
+  const hit = monthsMemory.get(key)
+  if (hit && Date.now() - hit.at < MONTHS_MEMORY_MS) return hit.counts
+  const counts = withTimeout(cachedMonths(filters), STATEMENT_TIMEOUT_MS + 1500, 'monthCounts')
+  monthsMemory.delete(key)
+  monthsMemory.set(key, { at: Date.now(), counts })
+  if (monthsMemory.size > MONTHS_MEMORY_MAX) monthsMemory.delete(monthsMemory.keys().next().value!)
+  // Un échec ne reste pas en mémoire.
+  counts.catch(() => monthsMemory.get(key)?.counts === counts && monthsMemory.delete(key))
+  return counts
 }
 
 export function getDayCounts(q: EventQuery, month: string): Promise<DayCount[]> {

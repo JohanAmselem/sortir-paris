@@ -54,6 +54,8 @@ describe('film grouping', () => {
   it('excludes recurring classes from tonight only', async () => {
     await queryEvents({ when: 'tonight', limit: 5, q: 'classes-a' })
     expect(logged[0]).toContain("interval '60 days'")
+    // Un pass ou un stage de plusieurs jours n'est pas une sortie du soir.
+    expect(logged[0]).toMatch(/lower\("events"\."title"\) ~ /)
     logged.length = 0
     await queryEvents({ when: 'week', limit: 5, q: 'classes-b' })
     expect(logged[0]).not.toContain("interval '60 days'")

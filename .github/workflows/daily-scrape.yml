@@ -104,6 +104,15 @@ jobs:
           MEILISEARCH_WRITE_KEY: ${{ secrets.MEILISEARCH_WRITE_KEY }}
           MEILISEARCH_API_KEY: ${{ secrets.MEILISEARCH_API_KEY }}
         run: python cron.py --post
+      - name: Contrôle des sorties mises en avant
+        # Résultat dans le résumé de l'exécution ; ne bloque jamais la suite.
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 8
+        working-directory: scrapers
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m tools.controle_vedettes
       - name: Artist alerts (new dates, ticket openings, reminders)
         # Between 21:00 and 9:00 (Paris) the server answers 200 {"skipped":"quiet_hours"}:
         # nothing is sent, the step stays green.

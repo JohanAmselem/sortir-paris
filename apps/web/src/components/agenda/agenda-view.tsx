@@ -150,6 +150,8 @@ export async function AgendaView({
             <Link
               key={c.key}
               href={c.href}
+              rel="nofollow"
+              prefetch={false}
               className="t-small inline-flex h-11 items-center gap-1.5 rounded-full bg-accent-soft pl-3.5 pr-3 font-semibold text-accent hover:bg-accent/25"
             >
               {c.label}
@@ -183,6 +185,8 @@ export async function AgendaView({
               <li key={d.key} className="shrink-0">
                 <Link
                   href={d.href}
+                  rel="nofollow"
+                  prefetch={false}
                   aria-current={d.active ? 'page' : undefined}
                   aria-label={`${d.weekday} ${d.day} : ${countLabel(d.n)}`}
                   className={cn(

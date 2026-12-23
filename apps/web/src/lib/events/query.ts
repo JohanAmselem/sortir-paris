@@ -8,11 +8,12 @@ import { unstable_cache } from 'next/cache'
 import { events, venues, categories, withStatementTimeout } from '@sortir/db'
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { DEFAULT_DURATION_MS, LONG_RUN_MS, resolveWindow, type TimeWindow } from '@/lib/paris-time'
-import { INTENT_RULES, OUTING_CATEGORIES, RECURRING_CLASS_CATEGORIES, TOPIC_RULES } from './taxonomy'
+import { INTENT_RULES, NOT_ONE_EVENING_REGEX, OUTING_CATEGORIES, RECURRING_CLASS_CATEGORIES, TOPIC_RULES } from './taxonomy'
 import { ACCENTS_FROM, ACCENTS_TO, filmSlug, foldText } from './fold'
 import { workLikePattern } from './works-utils'
 import { SIGNATURE_VENUE_REGEX, isSignatureVenue } from '@/lib/venues-signature'
 import { hdImageUrl } from '@/lib/images'
+import { plainText } from '@/lib/plain-text'
 import { GENRE_BY_SLUG, MUSIC_CATEGORIES } from '@/lib/tastes'
 
 export { foldText }
@@ -239,7 +240,7 @@ export function toCard(r: CardRow): CardEvent {
     id: String(r.id),
     slug: String(r.slug),
     title: String(r.title),
-    shortDesc: (r.shortDesc as string) ?? null,
+    shortDesc: plainText((r.shortDesc as string) ?? null),
     imageUrl: hdImageUrl((r.imageUrl as string) ?? (r.filmImage as string) ?? null),
     startDate: iso(r.startDate)!,
     endDate: iso(r.endDate),
@@ -311,11 +312,13 @@ export function buildConditions(
   }
   if (query.seenWithinDays) conds.push(sql`${events.lastSeenAt} >= ${ts(new Date(now.getTime() - query.seenWithinDays * 86400_000))}`)
   if (query.excludeTitle) conds.push(sql`lower(${events.title}) <> ${query.excludeTitle.toLowerCase()}`)
-  if (window?.key === 'tonight') {
-    // Weekly classes stored as one long run (yoga, conversation, atelier hebdo)
-    // start "tonight" every week: they stay in their category, not in "Ce soir".
+  if (window?.key === 'tonight' || window?.key === 'next3h') {
+    // Weekly classes stored as one long run (yoga, conversation, atelier hebdo) start
+    // "tonight" every week, and a pass or a course is not one evening out: they stay in
+    // their category, not in "Ce soir".
     conds.push(sql`not (${events.endDate} is not null and ${events.endDate} - ${events.startDate} > interval '60 days'
       and (${categories.slug} is null or ${categories.slug} in ${RECURRING_CLASS_CATEGORIES}))`)
+    conds.push(sql`not (${isLongRunSql} and lower(${events.title}) ~ ${NOT_ONE_EVENING_REGEX})`)
   }
   if (query.arrondissements?.length) conds.push(inArray(venues.arrondissement, query.arrondissements))
   if (query.free) conds.push(eq(events.priceStatus, 'free'))
@@ -528,7 +531,7 @@ export function withTimeout<T>(promise: Promise<T>, ms = 8000, label = 'query'):
 // Keyed by the query only: entries are refreshed in the background every 5 min and
 // the previous result keeps being served while (or if) the refresh fails.
 // 15 min: the catalogue changes twice a day (scrapes); each refresh is a database query.
-const cachedQuery = unstable_cache(runQuery, ['events-query-v5'], { revalidate: 900, tags: ['events'] })
+const cachedQuery = unstable_cache(runQuery, ['events-query-v6'], { revalidate: 900, tags: ['events'] })
 
 /** Cached, time-bucketed event query. Geolocated queries are rounded to ~100 m for cache hits. */
 export function queryEvents(query: EventQuery): Promise<EventPage> {

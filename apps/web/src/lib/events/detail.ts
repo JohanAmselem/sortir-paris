@@ -4,6 +4,7 @@ import { unstable_cache } from 'next/cache'
 import { events, venues, categories, withStatementTimeout } from '@sortir/db'
 import { and, eq, sql } from 'drizzle-orm'
 import { STATEMENT_TIMEOUT_MS, withTimeout } from './query'
+import { plainText } from '@/lib/plain-text'
 
 export interface EventDetail {
   id: string
@@ -68,8 +69,8 @@ async function load(slug: string): Promise<EventDetail | null> {
     id: e.id,
     slug: e.slug,
     title: e.title,
-    description: e.description,
-    shortDesc: e.shortDesc,
+    description: plainText(e.description),
+    shortDesc: plainText(e.shortDesc),
     imageUrl: e.imageUrl,
     startDate: iso(e.startDate)!,
     endDate: iso(e.endDate),
@@ -104,7 +105,7 @@ async function load(slug: string): Promise<EventDetail | null> {
   }
 }
 
-const cached = unstable_cache(load, ['event-detail-v1'], { revalidate: 1800, tags: ['events'] })
+const cached = unstable_cache(load, ['event-detail-v2'], { revalidate: 1800, tags: ['events'] })
 
 /**
  * Exhibitions published as one row per opening day (9h–19h): the end of the run

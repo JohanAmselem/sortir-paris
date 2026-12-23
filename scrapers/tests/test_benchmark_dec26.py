@@ -117,3 +117,33 @@ def test_une_vraie_expo_reste_une_periode():
     occ = ";".join(f"2026-12-{d:02d}T10:00:00+02:00_2026-12-{d:02d}T18:00:00+02:00" for d in range(5, 27))
     ev = parse_record(_rec(occ, title="Regards sur la ville"), now=now)
     assert ev["category_slug"] == "expos" and ev["end_date"][:10] == "2026-12-26"
+
+
+@pytest.mark.parametrize("text,status,cents", [
+    ("Durée : 2h Plein tarif : 10 € + billet Tarif réduit : 8 €", "paid", 1000),
+    ("Une participation de 10 euros sera à régler", "paid", 1000),
+    ("Price / prix : 12,50 €", "paid", 1250),
+    ("Tarif exceptionnel de 3€ pour les Séniors !", "unknown", 0),
+    ("un tarif préférentiel de 22,90€ est proposé", "unknown", 0),
+    ("Entrée gratuite sur réservation. La billetterie ouvrira le 13", "free", 0),
+    ("Entrée gratuite pour les enfants de moins de 3 ans.", "unknown", 0),
+    ("Cours d'essai gratuit : abonnement à l'année", "unknown", 0),
+    (None, "unknown", 0),
+])
+def test_prix_dans_le_texte(text, status, cents):
+    from utils.normalize import price_from_text
+
+    p = price_from_text(text)
+    assert (p["price_status"], p["price_max"]) == (status, cents)
+
+
+def test_controle_vedettes():
+    from tools.controle_vedettes import problems, venue_on_page
+
+    html = "<p>Le Paris Montparnasse, 43 avenue du Maine</p>" + "x " * 3000
+    assert not venue_on_page("Gaîté Montparnasse", "26 rue de la Gaîté", html)
+    assert venue_on_page("Le Paris Montparnasse", None, html)
+    assert venue_on_page("Le Bar du Maine", "43 av. du Maine", html)
+    row = {"venue": "Gaîté Montparnasse", "address": "26 rue de la Gaîté", "price_status": "paid", "description": "**ok** et *bien*"}
+    assert problems(row, (200, html)) == ["la source ne cite pas « Gaîté Montparnasse »", "balises dans le texte"]
+    assert problems({**row, "description": None}, (404, "")) == ["page de la source disparue (404)"]

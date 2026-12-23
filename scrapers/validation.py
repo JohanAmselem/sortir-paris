@@ -23,6 +23,7 @@ from utils.normalize import (
     in_service_zone,
     is_placeholder_venue,
     normalize_zip,
+    price_from_text,
     smart_title_case_safe,
     title_category_override,
 )
@@ -236,6 +237,9 @@ def validate(
         described = clean_description(ev.description)  # licences, « Achat limité à … »
         ev.short_desc = clean_short_desc(ev.short_desc, ev.description, described)
         ev.description = described
+        if ev.price_status == "unknown" and not ev.price_max:
+            for k, v in price_from_text(ev.description).items():
+                setattr(ev, k, v)
 
     title = (ev.title or "").strip()
     if not title:

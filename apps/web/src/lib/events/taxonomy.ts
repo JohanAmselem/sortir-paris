@@ -165,4 +165,7 @@ export const INSTITUTIONAL_TERMS = [
 export const OUTING_CATEGORIES = ['concerts', 'expos', 'theatre', 'spectacles', 'danse', 'festivals']
 
 /** Long runs of these categories (> 60 days) are recurring classes, not "ce soir" picks. */
-export const RECURRING_CLASS_CATEGORIES = ['ateliers', 'conferences', 'visites']
+export const RECURRING_CLASS_CATEGORIES = ['ateliers', 'conferences', 'visites', 'sport']
+
+/** A pass, a course or an internship over several days (Postgres regex, lowercase title). */
+export const NOT_ONE_EVENING_REGEX = '^[^a-zà-ÿ]*(pass|stages?|cours|initiations?|abonnements?|formations?|cycle)\\M'

@@ -312,6 +312,29 @@ def parse_price_fr(raw: Optional[str]) -> dict:
 parse_price = parse_price_fr
 
 
+_TEXT_PRICE_RE = re.compile(
+    r"(?i)(?<![\w-])(?:plein tarif|tarifs?|prix|participation)(?: unique| standard| normal| sur place)?"
+    r"\s*(?::|=|de)?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s?(?:€|euros?\b)"
+)
+_TEXT_FREE_RE = re.compile(
+    r"(?i)\bentr[ée]e (?:libre|gratuite)(?=\s*(?:$|[.!\-–|]|et gratuite|sur (?:réservation|inscription)|dans la limite))"
+)
+
+
+def price_from_text(text: Optional[str]) -> dict:
+    """Prix écrit noir sur blanc dans la description (« Tarif : 30 € »), sinon 'unknown'.
+    Jamais un tarif réduit, exceptionnel ou « gratuit pour les moins de 3 ans »."""
+    t = text or ""
+    m = _TEXT_PRICE_RE.search(t)
+    if m:
+        v = to_centimes(m.group(1))
+        if v is not None and 300 <= v <= MAX_PLAUSIBLE_PRICE:
+            return _price_result("paid", v, v)
+    if _TEXT_FREE_RE.search(t) and not re.search(r"(?i)€|euro", t):
+        return dict(FREE_PRICE)
+    return dict(UNKNOWN_PRICE)
+
+
 def price_from_numbers(low, high=None, *, free_flag: Optional[bool] = None) -> dict:
     """Structured prices (euros, numbers or strings) → price dict."""
     lo = to_centimes(low)

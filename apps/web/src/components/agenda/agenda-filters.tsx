@@ -75,6 +75,8 @@ export function AgendaFilters({ state, whenLabel, months }: { state: URLSearchPa
           {ARRONDISSEMENTS.map((a) => (
             <li key={a}>
               <Link
+                rel="nofollow"
+                prefetch={false}
                 href={href({ arr: swap(arr, a), zone: null })}
                 aria-current={arr.includes(a) ? 'true' : undefined}
                 className={cn(
@@ -126,6 +128,9 @@ function Options({ items }: { items: Array<{ label: string; href: string; on: bo
       {items.map((it) => (
         <li key={it.label}>
           <Link
+            // Seules les adresses propres (/agenda/2027-03) sont à suivre par les moteurs.
+            rel={it.href.includes('?') ? 'nofollow' : undefined}
+            prefetch={it.href.includes('?') ? false : undefined}
             href={it.href}
             aria-current={it.on ? 'true' : undefined}
             className={cn(

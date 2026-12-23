@@ -54,7 +54,14 @@ export async function getHomeV2(when: HomeWhen, near: { lat: number; lng: number
     Promise.all(bigMonths.map((m) => safeQueryEvents({ ...bigBase, when: m }))),
   ])
 
-  const picks = withReasons(diversify(picksPage.events, 5), now)
+  // Une lecture en échec ne doit pas passer pour « plus rien ce soir ».
+  if (picksPage.error || countPage.error) throw new Error('home listing failed')
+  // Peu de sorties avec photo en fin de soirée : on complète avec celles qui n'en ont pas.
+  const extra =
+    picksPage.events.length < 3 && countPage.total > picksPage.events.length
+      ? (await safeQueryEvents({ ...base, ...nearQ, withImage: false, when, limit: 12 })).events.filter((e) => !picksPage.events.some((p) => p.id === e.id))
+      : []
+  const picks = withReasons(diversify([...picksPage.events, ...extra], 5), now)
   const shown = new Set(picks.map((e) => e.id))
   const weekend = diversify(weekendPage.events.filter((e) => !shown.has(e.id)), 10)
   const bigDates = spreadOverMonths(

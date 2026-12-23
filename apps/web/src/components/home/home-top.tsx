@@ -26,13 +26,15 @@ interface HomeTopProps {
   /** « Lundi 23 novembre », « Du vendredi 27 au dimanche 29 novembre »… */
   dateLines: Record<HomeWhen, string>
   nowIso: string
+  /** L'accueil n'a pas pu être lu : ne pas dire qu'il n'y a plus rien. */
+  failed?: boolean
 }
 
 /**
  * Haut de l'accueil : « Ce soir à Paris », la recherche, les pastilles de temps
  * (qui changent « Notre choix » en place, via /api/v2/home) et Notre choix.
  */
-export function HomeTop({ initial, dateLines, nowIso }: HomeTopProps) {
+export function HomeTop({ initial, dateLines, nowIso, failed = false }: HomeTopProps) {
   const [when, setWhen] = useState<HomeWhen>(initial.when)
   const [slice, setSlice] = useState<Slice>({ picks: initial.picks, count: initial.count })
   const [loading, setLoading] = useState<HomeWhen | null>(null)
@@ -95,7 +97,7 @@ export function HomeTop({ initial, dateLines, nowIso }: HomeTopProps) {
           <Link href="/gratuit" className={cn(pill, 'border-border-strong text-ink hover:border-ink')}>
             Gratuit
           </Link>
-          <Link href="/carte" className={cn(pill, 'border-border-strong text-ink hover:border-ink')}>
+          <Link href={`/carte?when=${when}`} className={cn(pill, 'border-border-strong text-ink hover:border-ink')}>
             Près de moi
           </Link>
         </div>
@@ -109,13 +111,14 @@ export function HomeTop({ initial, dateLines, nowIso }: HomeTopProps) {
       <section aria-labelledby="choix-titre" className="px-4 pt-10">
         <SectionHeader id="choix-titre" title="Notre choix" href={current.href} linkLabel={`Tout ${current.suffix}`} />
         {slice.picks.length === 0 ? (
-          <p className="t-body mt-4 text-text-secondary">
-            Plus grand-chose {current.suffix}.{' '}
-            <Link href="/agenda" className="font-semibold text-accent underline underline-offset-2">
-              Regarde l’agenda
-            </Link>
-            .
-          </p>
+          !(failed && when === initial.when) && (
+            <p className="t-body mt-4 text-text-secondary">
+              {slice.count > 0 ? `Encore ${countLabel(slice.count)} ${current.suffix}.` : `Plus rien n’est annoncé ${current.suffix}.`}{' '}
+              <Link href={slice.count > 0 ? current.href : '/agenda?when=tomorrow'} className="font-semibold text-accent underline underline-offset-2">
+                {slice.count > 0 ? 'Voir la liste' : 'Regarde demain'}
+              </Link>
+            </p>
+          )
         ) : (
           <ul className={cn('rail scrollbar-hide mt-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:gap-4 md:overflow-visible md:px-0', loading && 'opacity-60')}>
             {slice.picks.map((e, i) => (

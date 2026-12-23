@@ -28,7 +28,7 @@ from spiders.openagenda import select_occurrence
 from utils.dates import PARIS, to_utc_paris
 from utils.event import make_event
 from utils.http import PoliteClient
-from utils.normalize import FREE_PRICE, UNKNOWN_PRICE, clean_text, parse_price_fr
+from utils.normalize import FREE_PRICE, UNKNOWN_PRICE, clean_text, parse_price_fr, title_category_override
 
 SOURCE = "paris_opendata"
 DATASET_URL = (
@@ -162,12 +162,25 @@ def _raw_latlng(rec: dict) -> Tuple[Optional[float], Optional[float]]:
     return None, None
 
 
-def _dates(rec: dict, now: datetime):
+# Une séance par semaine n'est pas une période : on montre la prochaine date.
+_SEANCE_CATEGORIES = {"cinema", "spectacles", "theatre", "concerts", "danse"}
+
+
+def _next_seance(occs, now: datetime):
+    """Prochaine séance d'une série de rendez-vous courts et espacés, ou None (période continue)."""
+    upcoming = sorted((b, e) for b, e in occs if (e or b) >= now)
+    if len(upcoming) < 2 or any((e or b) - b > timedelta(hours=6) for b, e in upcoming):
+        return None
+    gaps = sorted(upcoming[i + 1][0] - upcoming[i][0] for i in range(len(upcoming) - 1))
+    return upcoming[0] if gaps[len(gaps) // 2] >= timedelta(days=6) else None
+
+
+def _dates(rec: dict, now: datetime, category: Optional[str] = None):
     """→ (start, end, time_known) or None when the event is over / undated."""
     occs = parse_occurrences(rec.get("occurrences"))
     if occs:
         utc = [(to_utc_paris(b), to_utc_paris(e)) for b, e in occs]
-        picked = select_occurrence(utc, now=now)
+        picked = (_next_seance(utc, now) if category in _SEANCE_CATEGORIES else None) or select_occurrence(utc, now=now)
         if picked is None:
             return None
         b_utc, e_utc = picked
@@ -199,11 +212,13 @@ def parse_record(rec: dict, now: Optional[datetime] = None) -> Optional[dict]:
     title = rec.get("title") or rec.get("title_event")
     if not clean_text(title):
         return None
-    d = _dates(rec, now)
+    tags = [t.strip() for t in (rec.get("qfap_tags") or "").split(";") if t.strip()]
+    category = map_category(tags)
+    category = title_category_override(clean_text(title), category) or category
+    d = _dates(rec, now, category)
     if d is None:
         return None
     start, end, known = d
-    tags = [t.strip() for t in (rec.get("qfap_tags") or "").split(";") if t.strip()]
     lat, lng = _latlng(rec)
     loc0 = (rec.get("locations") or [{}])[0] or {}
     zip_code = (rec.get("address_zipcode") or "").strip() or None
@@ -231,7 +246,7 @@ def parse_record(rec: dict, now: Optional[datetime] = None) -> Optional[dict]:
         venue_zip=zip_code,
         venue_lat=lat,
         venue_lng=lng,
-        category_slug=map_category(tags),
+        category_slug=category,
         tags=tags,
         is_online=is_online,
     )

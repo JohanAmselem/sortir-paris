@@ -147,6 +147,57 @@ def normalize_address(address: Optional[str]) -> str:
     return " ".join(words).strip()
 
 
+_STREET_GENERIC = {
+    "rue", "avenue", "boulevard", "place", "quai", "passage", "square", "faubourg", "cours", "impasse",
+    "allee", "villa", "cite", "route", "chemin", "adresse", "bis", "ter", "sur",
+}
+
+
+def street_parts(address: Optional[str]) -> tuple:
+    """'31 rue de la Gaîté' → ('31', {'gaite'}) ; (None, set()) sans numéro ou sans rue lisible."""
+    norm = normalize_address(re.sub(r"\([^)]*\)", " ", address or ""))
+    m = re.search(r"\b(\d{1,3})\b", norm)
+    words = {w for w in re.findall(r"[a-z]{3,}", norm) if w not in _STREET_GENERIC}
+    return (m.group(1), words) if m and words else (None, set())
+
+
+def addresses_conflict(a: Optional[str], b: Optional[str]) -> Optional[str]:
+    """'street' : deux rues différentes ; 'number' : même rue, autre numéro ; None : rien à opposer."""
+    na, wa = street_parts(a)
+    nb, wb = street_parts(b)
+    if not na or not nb:
+        return None
+    if not wa & wb and trigram_similarity("".join(sorted(wa)), "".join(sorted(wb))) < 0.5:
+        return "street"  # « rue Erard » / « rue Edard », « Mac Donald » / « MacDonald » : une faute de frappe
+    return "number" if na != nb else None
+
+
+# Des salles voisines, parfois à la même adresse, qui ne sont pas le même lieu.
+_STANDALONE = {
+    "theatre villette", "comedie champs elysees", "rex club", "theatre poche montparnasse",
+    "moulin rouge", "comedie francaise studio theatre", "studio theatre comedie francaise",
+}
+
+
+def distinct_places(a: dict, b: dict) -> bool:
+    """Deux lieux au nom proche mais que leur nom ou leur adresse sépare : « Le Paris
+    Montparnasse, 43 avenue du Maine » n'est pas la « Gaîté Montparnasse, 26 rue de la Gaîté ».
+    Le même nom complet reste le même lieu, même avec une deuxième entrée d'adresse."""
+    fa, fb = _fold(a.get("name")), _fold(b.get("name"))
+    na, nb = normalize_venue_name(a.get("name")), normalize_venue_name(b.get("name"))
+    if fa == fb or (na == nb and len(na.split()) > 1):
+        return False
+    if na != nb and (na in _STANDALONE or nb in _STANDALONE):
+        return True
+    conflict = addresses_conflict(a.get("address"), b.get("address"))
+    if not conflict:
+        return False
+    ka, kb = venue_key(a.get("name")), venue_key(b.get("name"))
+    if ka == kb:
+        return conflict == "street"
+    return trigram_similarity(ka, kb) < 0.75
+
+
 _TITLE_NOISE = {
     "concert", "spectacle", "exposition", "expo", "complet", "live", "en", "guest", "guests",
     "invites", "invite", "presente", "presentent", "paris", "tournee", "tour", "nouveau",

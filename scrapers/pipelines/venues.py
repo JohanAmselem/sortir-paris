@@ -8,6 +8,7 @@ Matching order (AUDIT D10):
   2. same normalized address in the same postcode AND a compatible name
      (several distinct halls share one address, e.g. 211 av. Jean-Jaurès)
   3. < 100 m from the event's coordinates AND trigram name similarity ≥ 0.4
+Never when the names or the addresses tell two places apart (utils.matching.distinct_places).
 Existing venues are only ENRICHED (COALESCE on empty fields) — never renamed.
 The canonical id (canonical_venue_id when set) is returned.
 """
@@ -19,6 +20,7 @@ from typing import Dict, Optional, Tuple
 from utils.event import stable_id
 from utils.matching import (
     VENUE_GENERIC_KEYS,
+    distinct_places,
     haversine_m,
     normalize_address,
     normalize_venue_name,
@@ -117,7 +119,7 @@ class VenueResolver:
         if not name:
             return None, False
         nn = normalize_venue_name(name)
-        cache_key = f"{nn}|{event.get('venue_zip') or ''}"
+        cache_key = f"{name.lower()}|{event.get('venue_zip') or ''}|{normalize_address(event.get('venue_address'))}"
         if cache_key in self._cache:
             return self._cache[cache_key]
 
@@ -143,14 +145,22 @@ class VenueResolver:
 
     # ── matching (in memory) ──
     def _match(self, event, nn, lat, lng) -> Optional[str]:
+        here = {"name": event.get("venue_name"), "address": event.get("venue_address")}
+
+        def other_place(cand) -> bool:
+            v = self._rows.get(cand)
+            return bool(v) and distinct_places(here, v)
+
         vid = self._by_nn.get(nn)
-        if vid:
+        if vid and not other_place(vid):
             return vid
 
         # same distinctive words ("38 RIV - Jazz Club & Bar" ~ "38Riv"), postcode not contradicting
         zip_code = normalize_zip(event.get("venue_zip"))
         for cand in self._by_key.get(venue_key(event.get("venue_name")), []):
             v = self._rows.get(cand)
+            if v and distinct_places(here, v):
+                continue
             vz = normalize_zip(v.get("zip_code")) if v else None
             if v and not (zip_code and vz and zip_code != vz):
                 if lat is None or v.get("lat") is None or haversine_m(lat, lng, v["lat"], v["lng"]) < 1500:
@@ -165,6 +175,8 @@ class VenueResolver:
                     v = self._rows.get(cand)
                     if not v or normalize_address(v["address"]) != na:
                         continue
+                    if distinct_places(here, v):
+                        continue
                     vn = v["normalized_name"]
                     if nn in vn or vn in nn or trigram_similarity(nn, vn) >= NAME_SIM_SAME_ADDRESS:
                         return cand
@@ -176,7 +188,7 @@ class VenueResolver:
                 for dy in (-2, -1, 0, 1, 2):
                     for cand in self._grid.get((cx + dx, cy + dy), []):
                         v = self._rows.get(cand)
-                        if not v or haversine_m(lat, lng, v["lat"], v["lng"]) > NEAR_METERS:
+                        if not v or haversine_m(lat, lng, v["lat"], v["lng"]) > NEAR_METERS or distinct_places(here, v):
                             continue
                         sim = trigram_similarity(nn, v["normalized_name"])
                         if sim >= NAME_SIM_NEAR and (best is None or sim > best[0]):

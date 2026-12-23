@@ -25,6 +25,7 @@ from typing import Dict, Iterable, List, Optional
 
 from utils.matching import (
     VENUE_GENERIC_KEYS,
+    distinct_places,
     haversine_m,
     normalize_venue_name,
     venue_key,
@@ -60,7 +61,7 @@ def incompatible(a: dict, b: dict) -> bool:
     """Explicit evidence that two venues are different places: conflicting postcodes,
     far apart, or the same spot with names that do not match (Sunset and Sunside, two
     clubs at one address)."""
-    if zips_conflict(a, b):
+    if zips_conflict(a, b) or distinct_places(a, b):
         return True
     d = _dist(a, b)
     if d is not None and d >= FAR_METERS:
@@ -69,7 +70,7 @@ def incompatible(a: dict, b: dict) -> bool:
 
 
 def same_place(a: dict, b: dict) -> bool:
-    if zips_conflict(a, b):
+    if zips_conflict(a, b) or distinct_places(a, b):
         return False
     d = _dist(a, b)
     ka, kb = a["_key"], b["_key"]
@@ -177,7 +178,7 @@ def plan_links(venues: Iterable[dict]) -> Dict[str, str]:
 
 
 VENUES_SQL = """
-SELECT v.id, v.name, v.zip_code, v.lat, v.lng, v.canonical_venue_id, v.created_at,
+SELECT v.id, v.name, v.address, v.zip_code, v.lat, v.lng, v.canonical_venue_id, v.created_at,
        coalesce(n.cnt, 0) AS n_events
 FROM venues v
 LEFT JOIN (SELECT venue_id, count(*) AS cnt FROM events GROUP BY venue_id) n ON n.venue_id = v.id

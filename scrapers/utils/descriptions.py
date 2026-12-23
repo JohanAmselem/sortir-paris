@@ -42,10 +42,33 @@ def _strip_limits(text: str) -> str:
         text = new
 
 
+_MD_LINK_RE = re.compile(r"!?\[([^\[\]]*)\]\((?:https?:|mailto:|tel:|/)[^\s)]*(?:\s+\"[^\"]*\")?\)", re.I)
+_MD_HEAD_RE = re.compile(r"(?:^|(?<=\s))#{1,6}\s+(?=\S)")
+_MD_BOLD_RE = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1", re.S)
+_MD_ITALIC_RE = re.compile(r"(?<![\w*])\*(?=[^\s*])([^*\n]{1,200}?)(?<=[^\s*])\*(?![\w*])")
+_MD_ESCAPE_RE = re.compile(r"\\([\\`*_{}\[\]()#+.!~>|-])")
+
+
+def strip_markdown(text: Optional[str]) -> Optional[str]:
+    """« ### **Découvrez l’équitation !** » → « Découvrez l’équitation ! » (OpenAgenda, Meetup…).
+    Même règle à l'affichage : apps/web/src/lib/plain-text.ts."""
+    if not text or not re.search(r"[*_#\[\\]", text):
+        return text
+    t = _MD_LINK_RE.sub(r"\1", text)
+    t = _MD_HEAD_RE.sub("", t)
+    t = _MD_BOLD_RE.sub(r"\2", t)
+    t = _MD_ITALIC_RE.sub(r"\1", t)
+    t = _MD_ESCAPE_RE.sub(r"\1", t.replace("**", "")).replace("**", "")
+    return re.sub(r"[ \t]{2,}", " ", t).strip()
+
+
 def clean_description(text: Optional[str]) -> Optional[str]:
-    """Description sans l'en-tête administratif ; None quand il ne reste rien d'utile."""
+    """Description sans balises ni en-tête administratif ; None quand il ne reste rien d'utile."""
     if not text:
         return text
+    raw, text = text, strip_markdown(text)
+    if not text:
+        return None
     t = _strip_limits(text)
     stripped = False
     for _ in range(3):  # plusieurs producteurs à la suite

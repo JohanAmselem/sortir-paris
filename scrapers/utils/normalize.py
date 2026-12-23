@@ -473,6 +473,13 @@ _TITLE_LEAD = [
     (re.compile(r"^(yoga|fitness|pilates|zumba|randonnee|course a pied|marche nordique|"
                 r"equitation|tai chi|qi gong)\b"), "sport"),
 ]
+# Le format annoncé en tête du titre, quand la source le range en expo faute de mieux
+# (« Cinéma des petits », « Spectacle : Planète ») ; « Cinéma, Exposition, Concert : … » reste une expo.
+_TITLE_NOT_EXPO = [
+    (re.compile(r"^(cinema|cine-concert|film|films)\b(?!\s*(,|&|et\b))"), "cinema"),
+    (re.compile(r"^spectacles?\b(?!\s*(,|&|et\b))"), "spectacles"),
+    (re.compile(r"^concerts?\b(?!\s*(,|&|et\b))"), "concerts"),
+]
 # Party formats: override a concert / theatre / expo / show label from the source.
 _SOIREE_RE = re.compile(
     r"(?<![a-z0-9])(clubbing|club night|soiree club|party|dj set|dj sets|karaoke|afterwork|after work|"
@@ -495,6 +502,10 @@ def title_category_override(title: Optional[str], current: Optional[str]) -> Opt
     for rx, slug in _TITLE_LEAD:
         if rx.match(t):
             return None if current in (slug, "festivals") else slug
+    if current == "expos" and "expo" not in t:
+        for rx, slug in _TITLE_NOT_EXPO:
+            if rx.match(t):
+                return slug
     if _SOIREE_RE.search(t) and current in _OVERRIDABLE:
         return "soirees"
     return None

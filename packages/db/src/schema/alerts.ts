@@ -34,6 +34,10 @@ export const alertSettings = pgTable('alert_settings', {
   notifyNewDate: boolean('notify_new_date').default(true).notNull(),
   notifyOnSale: boolean('notify_on_sale').default(true).notNull(),
   notifyReminder: boolean('notify_reminder').default(true).notNull(),
+  /** Nouvelles sorties d'une recherche suivie (0015). */
+  notifySearch: boolean('notify_search').default(true).notNull(),
+  /** Derniers jours d'une expo gardée (0015). */
+  notifyEnding: boolean('notify_ending').default(true).notNull(),
   /** Notification du Drop du lundi dans l'appli (0012). */
   notifyDrop: boolean('notify_drop').default(true).notNull(),
   /** Semaine (lundi, heure de Paris) déjà notifiée pour le Drop : jamais deux fois (0012). */
@@ -70,7 +74,7 @@ export const pushSubscriptions = pgTable(
   (table) => [index('idx_push_subscriptions_user').on(table.userId)]
 )
 
-export type AlertKind = 'new_date' | 'on_sale' | 'reminder'
+export type AlertKind = 'new_date' | 'on_sale' | 'reminder' | 'search' | 'ending'
 
 /** Alert log: never twice the same (member, event, kind). */
 export const alertDeliveries = pgTable(
@@ -82,7 +86,7 @@ export const alertDeliveries = pgTable(
     eventId: uuid('event_id')
       .references(() => events.id, { onDelete: 'cascade' })
       .notNull(),
-    kind: text('kind', { enum: ['new_date', 'on_sale', 'reminder'] }).notNull(),
+    kind: text('kind', { enum: ['new_date', 'on_sale', 'reminder', 'search', 'ending'] }).notNull(),
     channels: text('channels').array().default([]).notNull(),
     sentAt: timestamp('sent_at', { withTimezone: true }).defaultNow().notNull(),
   },

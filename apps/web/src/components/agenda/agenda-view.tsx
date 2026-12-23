@@ -6,6 +6,7 @@ import { HScroll } from './hscroll'
 import { DayList } from '@/components/events/day-list'
 import { EmptyState, EventList } from '@/components/events/blocks'
 import { FollowButton } from '@/components/follow/follow-button'
+import { SaveSearchButton } from '@/components/follow/save-search-button'
 import { SiteSearch } from '@/components/search/site-search'
 import { getAgenda, agendaQuery } from '@/lib/agenda'
 import { getDayCounts } from '@/lib/events/calendar'
@@ -25,6 +26,7 @@ import {
 } from '@/lib/agenda-view'
 import { foldText } from '@/lib/events/fold'
 import { isNamed } from '@/lib/search-suggestions'
+import { searchToSave } from '@/lib/saved-search'
 import type { AgendaResponse } from '@/lib/api-v2/contract'
 import { cn } from '@/lib/utils'
 
@@ -102,6 +104,8 @@ export async function AgendaView({
   const total = agenda.total ?? agenda.events.length
   const months = showCalendar ? monthLinks(agenda.months ?? [], state) : []
   const days = showCalendar && month ? dayLinks(month, dayCounts, state, now) : []
+
+  const toSave = searchToSave(params)
 
   const people =
     (agenda.artists?.length || agenda.venues?.length) ? (
@@ -220,6 +224,7 @@ export async function AgendaView({
           </>
         )}
       </p>
+      {toSave && <SaveSearchButton key={`alerte-${toSave.params}`} params={toSave.params} label={toSave.label} />}
 
       {affiche && (
         <div className="mt-4 flex flex-wrap items-center gap-2">

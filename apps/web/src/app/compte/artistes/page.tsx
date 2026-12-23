@@ -8,6 +8,9 @@ import { getAlertSettings, getArtistDates } from '@/lib/member/artists'
 import { DEFAULT_ALERT_SETTINGS } from '@/lib/alerts'
 import { artistKey } from '@/lib/artists'
 import { spotifyImportEnabled } from '@/lib/spotify'
+import { SavedSearches } from '@/components/follow/saved-searches'
+import { listSearches } from '@/lib/member/searches'
+import type { SavedSearch } from '@/lib/api-v2/contract'
 import { TrackOnMount } from '@/components/ui/track-on-mount'
 import Link from 'next/link'
 import { BackLink } from '../_components/back-link'
@@ -44,10 +47,12 @@ export default async function MesArtistesPage({ searchParams }: { searchParams: 
 
   let artists: FollowedArtist[] = []
   let settings = DEFAULT_ALERT_SETTINGS
+  let searches: SavedSearch[] = []
   let failed = false
   try {
-    const [follows, s] = await Promise.all([listFollows(user.id), getAlertSettings(user.id)])
+    const [follows, s, found] = await Promise.all([listFollows(user.id), getAlertSettings(user.id), listSearches(user.id)])
     settings = s
+    searches = found
     const artistFollows = follows.filter((f) => f.kind === 'artist' && f.term)
     const dates = await getArtistDates(artistFollows.map((f) => artistKey(f.term!)))
     artists = artistFollows.map((f) => ({
@@ -108,6 +113,13 @@ export default async function MesArtistesPage({ searchParams }: { searchParams: 
 
           <section aria-label="Artistes suivis" className="mt-8">
             <ArtistsManager initial={artists} spotifyImport={spotifyImportEnabled()} />
+          </section>
+
+          <section aria-labelledby="recherches-title" id="recherches" className="mt-12 scroll-mt-20">
+            <h2 id="recherches-title" className="t-title1 text-ink">
+              Tes recherches
+            </h2>
+            <SavedSearches initial={searches} />
           </section>
 
           <section aria-labelledby="alertes-title" id="alertes" className="mt-12 scroll-mt-20">

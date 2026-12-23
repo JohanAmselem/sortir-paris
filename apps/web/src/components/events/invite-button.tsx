@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Loader2, Send } from 'lucide-react'
 import type { InviteResponse } from '@/lib/api-v2/contract'
+import { shareText } from './share-text'
 import { cn } from '@/lib/utils'
 
 /** « On y va ? » : un lien à envoyer à ses amis, qui répondent sans compte. */
@@ -11,22 +12,7 @@ export function InviteButton({ eventId, className }: { eventId: string; classNam
   const [note, setNote] = useState<string | null>(null)
   const [invite, setInvite] = useState<InviteResponse | null>(null)
 
-  const share = async (i: InviteResponse) => {
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ text: i.message })
-        return
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') return
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(i.message)
-      setNote('Message copié : colle-le dans ta conversation. Les réponses arrivent dans Mes sorties.')
-    } catch {
-      setNote(i.message)
-    }
-  }
+  const share = async (i: InviteResponse) => setNote(await shareText(i.message))
 
   const go = async () => {
     setNote(null)

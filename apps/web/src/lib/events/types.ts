@@ -62,6 +62,8 @@ export interface EventQuery {
   genres?: string[]
   /** Only events a source confirmed within N days (the letter). */
   seenWithinDays?: number | null
+  /** Only events added to the catalogue after this date, ISO (followed searches). */
+  createdAfter?: string | null
   /** Categories left out (e.g. cinema on "Ce soir", shown in its own block). */
   excludeCategories?: string[]
   /** Leave out events with this exact title (case-insensitive): "Tu aimeras aussi". */

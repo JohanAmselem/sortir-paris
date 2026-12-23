@@ -209,6 +209,8 @@ export function AlertSettingsForm({
         {toggle('notifyNewDate', 'Nouvelle date', 'Un artiste que tu suis annonce un concert à Paris.')}
         {toggle('notifyOnSale', 'Ouverture de la billetterie', 'Le jour où les places sont mises en vente.')}
         {toggle('notifyReminder', 'Rappel la veille', 'La veille d’une sortie où tu as dit « J’y vais ».')}
+        {toggle('notifySearch', 'Mes recherches', 'Les nouvelles sorties qui correspondent, une fois par jour au plus.')}
+        {toggle('notifyEnding', 'Bientôt fini', 'Quelques jours avant la fin d’une expo que tu as gardée.')}
       </ul>
 
       {error && (

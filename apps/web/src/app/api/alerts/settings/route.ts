@@ -27,6 +27,8 @@ const patchSchema = z
     notifyNewDate: z.boolean(),
     notifyOnSale: z.boolean(),
     notifyReminder: z.boolean(),
+    notifySearch: z.boolean(),
+    notifyEnding: z.boolean(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, { message: 'Rien à modifier.' })
@@ -52,6 +54,8 @@ export async function PATCH(request: NextRequest) {
         notifyNewDate: alertSettings.notifyNewDate,
         notifyOnSale: alertSettings.notifyOnSale,
         notifyReminder: alertSettings.notifyReminder,
+        notifySearch: alertSettings.notifySearch,
+        notifyEnding: alertSettings.notifyEnding,
       })
     return NextResponse.json({ settings: row }, { headers: noStore })
   } catch (err) {

@@ -7,9 +7,13 @@ import { EventImage } from '@/components/ui/event-image'
 import { getSessionUser } from '@/lib/member/api'
 import { getAttendingEvents, getSavedEvents } from '@/lib/member/member'
 import { getFollowFeed, type FollowFeed } from '@/lib/member/follows'
+import { WentCard } from '@/components/events/went-card'
 import { listInvites } from '@/lib/invites'
-import type { InvitesResponse } from '@/lib/api-v2/contract'
-import { mergeOutings, outingGroups, pastGroups, type OutingGroup } from '@/lib/outings'
+import { listPolls } from '@/lib/polls'
+import { feedbackFor } from '@/lib/member/feedback'
+import { leaders, tallyPoll } from '@/lib/poll-tally'
+import type { InvitesResponse, PollResponse } from '@/lib/api-v2/contract'
+import { mergeOutings, outingGroups, pastGroups, pastToAsk, type OutingGroup } from '@/lib/outings'
 import { premier } from '@/lib/agenda-view'
 import { bucketNow } from '@/lib/events/query'
 import { formatLongDay } from '@/lib/paris-time'
@@ -62,15 +66,20 @@ export default async function MesSortiesPage({ searchParams }: Props) {
     )
   }
 
-  const [saved, going, feed, invites] = await Promise.all([
+  const [saved, going, feed, invites, polls] = await Promise.all([
     safe<Lists>(getSavedEvents(user.id), 'saves'),
     safe<Lists>(getAttendingEvents(user.id), 'attendances'),
     safe<FollowFeed>(getFollowFeed(user.id), 'feed'),
     safe<InvitesResponse>(listInvites(user.id), 'invites'),
+    safe<PollResponse[]>(listPolls(user.id), 'polls'),
   ])
   const failed = !saved && !going
   const upcoming = mergeOutings(saved?.upcoming ?? [], going?.upcoming ?? [])
   const past = mergeOutings(saved?.past ?? [], going?.past ?? [])
+  // « Tu y es allé ? » : la dernière sortie finie depuis moins de trois semaines, une seule à la fois.
+  const recent = pastToAsk(past, now)
+  const answered = recent.length ? await safe(feedbackFor(user.id, recent.map((o) => o.event.id)), 'feedback') : null
+  const ask = answered ? recent.find((o) => !answered.has(o.event.id)) : undefined
   const groups: OutingGroup[] = showPast ? pastGroups(past, now) : outingGroups(upcoming, now)
 
   const artistFollows = (feed?.follows ?? []).filter((f) => f.kind === 'artist')
@@ -104,6 +113,8 @@ export default async function MesSortiesPage({ searchParams }: Props) {
         </Link>
       </nav>
 
+      {ask && <WentCard key={ask.event.id} eventId={ask.event.id} title={ask.event.title} venue={ask.event.venue} />}
+
       {failed ? (
         <DataUnavailable className="mt-6" />
       ) : groups.length === 0 ? (
@@ -134,13 +145,30 @@ export default async function MesSortiesPage({ searchParams }: Props) {
         ))
       )}
 
-      {!showPast && invites && invites.invites.length > 0 && (
+      {!showPast && (upcoming.length > 1 || (invites?.invites.length ?? 0) + (polls?.length ?? 0) > 0) && (
         <section aria-labelledby="invites-titre" className="mt-12">
           <h2 id="invites-titre" className="t-title2 text-ink">
             On y va ?
           </h2>
-          <ul className="mt-3 divide-y divide-border rounded-2xl border border-border bg-surface px-4">
-            {invites.invites.map((i) => (
+          {upcoming.length > 1 && (
+            <Link href="/on-y-va/nouveau" className="t-small inline-flex min-h-11 items-center gap-1 font-semibold text-accent hover:text-accent-hover">
+              Proposer 2 ou 3 sorties à mes amis
+              <ChevronRight className="h-4 w-4" aria-hidden />
+            </Link>
+          )}
+          <ul className="mt-2 divide-y divide-border rounded-2xl border border-border bg-surface px-4 empty:hidden">
+            {(polls ?? []).map((p) => (
+              <li key={p.token}>
+                <Link href={`/on-y-va/${p.token}`} className="flex min-h-14 items-center justify-between gap-3 py-3 hover:text-accent">
+                  <span className="min-w-0">
+                    <span className="t-body block truncate font-semibold text-ink">{p.events.map((e) => e.title).join(' ou ')}</span>
+                    <span className="t-small block truncate text-text-muted">{pollLine(p)}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-text-muted" aria-hidden />
+                </Link>
+              </li>
+            ))}
+            {(invites?.invites ?? []).map((i) => (
               <li key={i.token}>
                 <Link href={`/on-y-va/${i.token}`} className="flex min-h-14 items-center justify-between gap-3 py-3 hover:text-accent">
                   <span className="min-w-0">
@@ -245,6 +273,15 @@ function repliesLine(replies: InvitesResponse['invites'][number]['replies']): st
   return [yes.length ? `${yes.join(', ')} ${yes.length > 1 ? 'viennent' : 'vient'}` : null, others ? `${others} autre${others > 1 ? 's' : ''} réponse${others > 1 ? 's' : ''}` : null]
     .filter(Boolean)
     .join(' · ')
+}
+
+function pollLine(p: PollResponse): string {
+  if (!p.replies.length) return 'Pas encore de réponse'
+  const tally = tallyPoll(p.events.map((e) => e.id), p.replies)
+  const title = (id: string | null) => p.events.find((e) => e.id === id)?.title
+  const { first, second } = leaders(tally)
+  const n = `${p.replies.length} réponse${p.replies.length > 1 ? 's' : ''}`
+  return [n, first && `en tête : ${title(first)}`, second && `en réserve : ${title(second)}`].filter(Boolean).join(' · ')
 }
 
 function LoginLine({ className }: { className?: string }) {

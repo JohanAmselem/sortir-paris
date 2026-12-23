@@ -35,6 +35,11 @@ export type AnalyticsEvent =
   | 'alerts_follow_activated'
   | 'alerts_push_enabled'
   | 'alerts_spotify_import'
+  | 'three_choices'
+  | 'three_choices_swap'
+  | 'invite_poll'
+  | 'search_saved'
+  | 'outing_feedback'
 
 type Props = Record<string, string | number | boolean | null | undefined>
 

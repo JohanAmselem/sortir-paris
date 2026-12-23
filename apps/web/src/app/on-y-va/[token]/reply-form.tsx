@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import type { InviteAnswer, InviteReply } from '@/lib/api-v2/contract'
+import { newReplyKey } from './reply-key'
 import { cn } from '@/lib/utils'
 
 const ANSWERS: Array<{ value: InviteAnswer; label: string }> = [
@@ -19,12 +20,6 @@ interface Mine {
   key: string
   name: string
   answer: InviteAnswer | null
-}
-
-/** La clé reste sur cet appareil : elle permet de changer d'avis sans compte. */
-function newKey(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(18))
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 export function ReplyForm({ token, initial, closed, hostName }: { token: string; initial: InviteReply[]; closed: boolean; hostName: string }) {
@@ -50,7 +45,7 @@ export function ReplyForm({ token, initial, closed, hostName }: { token: string;
     }
     setBusy(true)
     setNote(null)
-    const key = mine.key || newKey()
+    const key = mine.key || newReplyKey()
     try {
       const res = await fetch(`/api/v2/invites/${token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, name, answer: value }) })
       const data = (await res.json().catch(() => ({}))) as { replies?: InviteReply[]; error?: string }

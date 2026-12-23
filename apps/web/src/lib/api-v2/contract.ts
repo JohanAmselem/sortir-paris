@@ -171,3 +171,50 @@ export interface CalendarResponse {
   /** Lien d'ajout à Google Agenda. */
   googleUrl: string
 }
+
+export interface EveningChoice {
+  event: CardEvent
+  /** Trajet estimé depuis la station, en minutes (multiple de 5). */
+  travelMin: number
+  /** ISO ; null : pas d'heure de fin (soirée). */
+  endsAt: string | null
+  /** La source donne l'heure de fin. */
+  endKnown: boolean
+  /** Des faits, le plus parlant d'abord. */
+  reasons: string[]
+}
+
+/** GET /api/v2/evening?from=<station>&budget=gratuit|20|40|tous&back=2230|2330|0030|libre[&when=tomorrow] */
+export interface EveningResponse {
+  when: 'tonight' | 'tomorrow'
+  from: { slug: string; name: string }
+  /** Classées ; l'écran en montre trois, de genres différents. Trajets estimés. */
+  choices: EveningChoice[]
+}
+
+/** Réponses d'un invité, par sortie (id). */
+export interface PollReply {
+  name: string
+  answers: Record<string, InviteAnswer>
+}
+
+/** POST /api/v2/polls {eventIds, name?} (membre) : 2 ou 3 sorties dans un lien ; le même lien si on redemande. */
+export interface PollResponse {
+  token: string
+  url: string
+  message: string
+  hostName: string
+  events: CardEvent[]
+  replies: PollReply[]
+}
+
+/** GET /api/v2/searches (membre) : ses recherches suivies. POST {params} en ajoute une. */
+export interface SavedSearch {
+  id: string
+  label: string
+  /** Paramètres de l'Agenda (« q=jazz&max=20 »). */
+  params: string
+}
+
+/** POST /api/v2/outings/feedback {eventId, answer} (membre) : « Tu y es allé ? » */
+export type OutingAnswer = 'loved' | 'went' | 'missed'

@@ -14,10 +14,10 @@ const NAV_ITEMS = [
 ] as const
 
 const MATCHES: Record<string, string[]> = {
-  '/': ['/ce-soir', '/ce-week-end'],
+  '/': ['/ce-soir', '/ce-week-end', '/trois-choix'],
   '/agenda': ['/agenda', '/gratuit', '/categories', '/paris', '/lieux', '/films', '/oeuvres'],
   '/carte': ['/carte'],
-  '/mes-sorties': ['/mes-sorties', '/compte', '/login', '/alertes-concerts'],
+  '/mes-sorties': ['/mes-sorties', '/on-y-va', '/compte', '/login', '/alertes-concerts'],
 }
 
 export function BottomNav() {

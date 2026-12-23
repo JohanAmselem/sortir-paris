@@ -25,7 +25,7 @@ export const config = {
     '/login',
     '/mes-sorties',
     '/api/(saves|attendance|reviews|swipe|drop|preferences|taste-quiz|profile|auth|me|views|newsletter|push|spotify)/:path*',
-    '/api/v2/(letter|for-you|invites|calendar)/:path*',
+    '/api/v2/(letter|for-you|invites|polls|searches|outings|calendar)/:path*',
     '/api/alerts/settings',
     '/api/v1/me',
     '/suppression-compte',

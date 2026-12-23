@@ -2,7 +2,7 @@
  * Artist alerts: pure matching helpers used by the cron collector (no I/O).
  */
 import { artistKey, isValidArtistKey } from './artists'
-import type { AlertEvent, AlertItem, AlertKind } from './alerts'
+import { SEARCH_EVERY_MS, SEARCH_LOOKBACK_DAYS, type AlertEvent, type AlertItem, type AlertKind } from './alerts'
 
 export interface ArtistFollowRow {
   userId: string
@@ -65,6 +65,22 @@ export function newDateItems(key: string, event: AlertEvent, createdAt: string, 
 /** on_sale items: every follower of the key. */
 export function onSaleItems(key: string, event: AlertEvent, index: FollowerIndex): Array<{ userId: string; item: AlertItem }> {
   return (index.byKey.get(key) ?? []).map((f) => ({ userId: f.userId, item: { kind: 'on_sale' as const, event, artist: f.label } }))
+}
+
+export interface SavedSearchRow {
+  id: string
+  userId: string
+  label: string
+  params: string
+  createdAt: Date
+  lastSentAt: Date | null
+}
+
+/** De quand datent les nouveautés d'une recherche ; null : déjà prévenu aujourd'hui. */
+export function searchSince(s: Pick<SavedSearchRow, 'createdAt' | 'lastSentAt'>, now: Date): Date | null {
+  if (s.lastSentAt && now.getTime() - s.lastSentAt.getTime() < SEARCH_EVERY_MS) return null
+  const from = (s.lastSentAt ?? s.createdAt).getTime()
+  return new Date(Math.max(from, now.getTime() - SEARCH_LOOKBACK_DAYS * 86400_000))
 }
 
 export const deliveryKey = (userId: string, eventId: string, kind: AlertKind) => `${userId}:${eventId}:${kind}`

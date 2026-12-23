@@ -49,6 +49,8 @@ const DATA = [
     what: 'Invitations « On y va ? »',
     detail: 'La sortie, ton prénom, et le prénom et la réponse de tes amis. Toute personne qui a le lien peut les voir.',
   },
+  { what: 'Recherches suivies', detail: 'Les mots et les filtres des recherches pour lesquelles tu demandes une alerte.' },
+  { what: '« Tu y es allé ? »', detail: 'Ta réponse pour une sortie passée, si tu la donnes. Personne d’autre ne la voit.' },
   { what: 'Lien d’agenda', detail: 'Si tu relies ton agenda : une adresse personnelle qui donne tes sorties à ton application d’agenda.' },
   {
     what: 'Position',
@@ -147,7 +149,8 @@ export default function ConfidentialitePage() {
             <li>Compte et données associées : tant que ton compte existe, jusqu’à sa suppression.</li>
             <li>Abonnements aux notifications : supprimés dès que tu les désactives, que tu te déconnectes de l’appli, ou que ton navigateur ou ton téléphone les invalide.</li>
             <li>La lettre Paname : jusqu’à ta désinscription. On garde ensuite ton adresse uniquement pour ne plus t’écrire.</li>
-            <li>Invitations « On y va ? » et réponses : effacées 30 jours après la sortie.</li>
+            <li>Invitations « On y va ? » et réponses : effacées 30 jours après la sortie (la dernière, quand il y en a plusieurs).</li>
+            <li>Recherches suivies et réponses « Tu y es allé ? » : jusqu’à ce que tu retires la recherche ou supprimes ton compte.</li>
             <li>Lien d’agenda : jusqu’à ce que tu en crées un autre ou que tu supprimes ton compte.</li>
             <li>Journaux techniques : 12 mois au maximum.</li>
           </ul>

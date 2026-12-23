@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Dices, Loader2 } from 'lucide-react'
 import { EventCard } from '@/components/events/event-card'
 import { SectionHeader } from '@/components/events/blocks'
 import { SiteSearch } from '@/components/search/site-search'
@@ -101,6 +101,10 @@ export function HomeTop({ initial, dateLines, nowIso, failed = false }: HomeTopP
             Près de moi
           </Link>
         </div>
+        <Link href="/trois-choix" className="t-small mt-2 inline-flex min-h-11 items-center gap-1.5 font-semibold text-accent hover:text-accent-hover">
+          <Dices className="h-5 w-5" aria-hidden />
+          Trois choix selon ton budget et ton trajet
+        </Link>
         {error && (
           <p className="t-small mt-2 text-error" role="alert">
             Le chargement a échoué : touche la pastille pour réessayer.

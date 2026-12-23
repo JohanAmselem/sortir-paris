@@ -3,7 +3,7 @@
  * comme des billets (Aujourd’hui, Demain, Ce week-end, Cette semaine, puis par mois).
  * Pur : partagé par la page et les tests.
  */
-import { getWindow, isLongRun, overlapsWindow, parisMonthKey } from './paris-time'
+import { effectiveEnd, getWindow, isLongRun, overlapsWindow, parisMonthKey } from './paris-time'
 import { monthTitle } from './agenda-view'
 import type { CardEvent } from './events/types'
 
@@ -29,6 +29,17 @@ export function mergeOutings(saved: CardEvent[], going: CardEvent[]): Outing[] {
     else byId.set(e.id, { event: e, saved: false, going: true })
   }
   return [...byId.values()].sort((a, b) => a.event.startDate.localeCompare(b.event.startDate))
+}
+
+const ASK_DAYS = 21
+
+/** Les sorties finies depuis moins de trois semaines, la plus récente d'abord. */
+export function pastToAsk(past: Outing[], now: Date = new Date()): Outing[] {
+  const from = now.getTime() - ASK_DAYS * 86400_000
+  return past
+    .filter((o) => effectiveEnd(o.event).getTime() >= from)
+    .sort((a, b) => effectiveEnd(b.event).getTime() - effectiveEnd(a.event).getTime())
+    .slice(0, 20)
 }
 
 /** Expos et saisons déjà commencées : à part, elles ne sont pas « ce soir ». */

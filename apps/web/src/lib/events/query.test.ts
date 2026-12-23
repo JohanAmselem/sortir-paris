@@ -92,6 +92,11 @@ describe('lot 4A SQL', () => {
     expect(logged[0]).toMatch(/and "events"\."venue_id" in \(\$\d+, \$\d+\)/)
   })
 
+  it('compares the budget with the price shown when the minimum is unknown', async () => {
+    await queryEvents({ when: 'week', limit: 5, maxPrice: 20, q: 'prix-a' })
+    expect(logged[0]).toMatch(/case when "events"\."price_min" > 0 then "events"\."price_min" else "events"\."price_max" end\) <= \$\d+/)
+  })
+
   it('sorts by distance, then start time', async () => {
     await queryEvents({ when: 'next3h', near: { lat: 48.85, lng: 2.35, radiusKm: 2 }, limit: 5, q: 'near-a' })
     expect(logged[0]).toMatch(/order by \(111\.32 \* sqrt\([^]*\) asc, "events"\."start_date" asc/)

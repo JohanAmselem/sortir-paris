@@ -16,16 +16,21 @@ import {
   eventArtists,
   events,
   pushSubscriptions,
+  savedSearches,
   userAttendances,
   userFollows,
+  userSaves,
   users,
   venues,
   withStatementTimeout,
 } from '@sortir/db'
 import {
   DEFAULT_ALERT_SETTINGS,
+  ENDING_FROM_MS,
+  ENDING_TO_MS,
   MAX_EVENTS_PER_EMAIL,
   MAX_MEMBERS_PER_RUN,
+  MAX_PER_SEARCH,
   NEW_DATE_LOOKBACK_DAYS,
   ON_SALE_AFTER_MS,
   ON_SALE_BEFORE_MS,
@@ -39,13 +44,21 @@ import {
   type AlertKind,
   type AlertSettingsValue,
 } from './alerts'
-import { deliveryKey, indexFollows, keysInTitle, maskEmail, newDateItems, onSaleItems, type ArtistFollowRow } from './alerts-collect'
+import { deliveryKey, indexFollows, keysInTitle, maskEmail, newDateItems, onSaleItems, searchSince, type ArtistFollowRow } from './alerts-collect'
 import { expoPushConfigured, pushConfigured, pushTargetUsable, sendPush } from './push-server'
 import { absoluteUrl, SITE_NAME } from './site'
+import { queryEventsNow } from './events/query'
+import { flagOn } from './letter/store'
+import { savedQuery } from './saved-search'
 
 const READ_TIMEOUT_MS = 8000
 const MAX_FOLLOW_ROWS = 20_000
 const MAX_EVENT_ROWS = 3000
+const MAX_SEARCH_ROWS = 2000
+/** Recherches différentes lues par passage : les plus anciennement servies d'abord. */
+const MAX_SEARCH_QUERIES = 150
+/** La lecture des recherches s'arrête là : le reste passe au prochain envoi. */
+const SEARCH_BUDGET_MS = 60_000
 const CHUNK = 500
 /** Music categories for the title fallback (events without event_artists rows). */
 const MUSIC_CATEGORIES = ['concerts', 'festivals']
@@ -135,9 +148,16 @@ export interface RunStats {
   preview?: MemberPreview[]
 }
 
+interface Collected {
+  perUser: Map<string, AlertItem[]>
+  /** Which followed search found which events: marked as served once something left. */
+  searches: Array<{ id: string; userId: string; eventIds: string[] }>
+}
+
 /** Pending items per member, before settings and channels. */
-async function collect(kinds: AlertKind[], now: Date): Promise<Map<string, AlertItem[]>> {
+async function collect(kinds: AlertKind[], now: Date): Promise<Collected> {
   const perUser = new Map<string, AlertItem[]>()
+  const searches: Collected['searches'] = []
   const push = (userId: string, item: AlertItem) => {
     const list = perUser.get(userId)
     if (list) list.push(item)
@@ -236,7 +256,74 @@ async function collect(kinds: AlertKind[], now: Date): Promise<Map<string, Alert
     )
     for (const r of rows) push(r.userId, { kind: 'reminder', event: toAlertEvent(r), artist: null })
   }
-  return perUser
+
+  // 4. Last days of a kept exhibition. Off until someone turns the switch on (app_flags).
+  if (kinds.includes('ending') && (await flagOn('alerts_ending'))) {
+    const rows = await withStatementTimeout(READ_TIMEOUT_MS, (tx) =>
+      tx
+        .select({ ...eventCols, endDate: events.endDate, userId: userSaves.userId })
+        .from(events)
+        .innerJoin(userSaves, eq(userSaves.eventId, events.id))
+        .leftJoin(venues, eq(venues.id, events.venueId))
+        .where(
+          and(
+            eq(events.status, 'active'),
+            lte(events.startDate, now),
+            gte(events.endDate, new Date(now.getTime() + ENDING_FROM_MS)),
+            lt(events.endDate, new Date(now.getTime() + ENDING_TO_MS)),
+            // A real run, not a festival week-end.
+            sql`${events.endDate} - ${events.startDate} > interval '7 days'`
+          )
+        )
+        .limit(MAX_EVENT_ROWS * 2)
+    )
+    for (const r of rows) push(r.userId, { kind: 'ending', event: { ...toAlertEvent(r), endDate: iso(r.endDate) }, artist: null })
+  }
+
+  // 5. Followed searches: new outings since the last message, one read per distinct search.
+  if (kinds.includes('search')) {
+    const rows = await withStatementTimeout(READ_TIMEOUT_MS, (tx) =>
+      tx.select().from(savedSearches).orderBy(sql`${savedSearches.lastSentAt} asc nulls first`, savedSearches.createdAt).limit(MAX_SEARCH_ROWS)
+    )
+    const due = new Map<string, Array<{ row: (typeof rows)[number]; since: Date }>>()
+    for (const row of rows) {
+      const since = searchSince(row, now)
+      if (!since || (!due.has(row.params) && due.size >= MAX_SEARCH_QUERIES)) continue
+      due.set(row.params, [...(due.get(row.params) ?? []), { row, since }])
+    }
+    const until = Date.now() + SEARCH_BUDGET_MS
+    for (const [params, list] of due) {
+      if (Date.now() > until) break
+      try {
+        const oldest = new Date(Math.min(...list.map((x) => x.since.getTime())))
+        const { events: found } = await queryEventsNow({ ...savedQuery(params), createdAfter: oldest.toISOString(), sort: 'relevance', limit: 60 })
+        if (!found.length) continue
+        const added = await withStatementTimeout(READ_TIMEOUT_MS, (tx) =>
+          tx
+            .select({ ...eventCols, createdAt: events.createdAt })
+            .from(events)
+            .leftJoin(venues, eq(venues.id, events.venueId))
+            .where(inArray(events.id, found.map((e) => e.id)))
+        )
+        const byId = new Map(added.map((r) => [r.id, r]))
+        for (const { row, since } of list) {
+          const titles = new Set<string>()
+          const mine = found
+            .flatMap((e) => byId.get(e.id) ?? [])
+            // Several dates of the same show: one line.
+            .filter((r) => r.createdAt > since && !titles.has(r.title.toLowerCase()) && titles.add(r.title.toLowerCase()))
+            .slice(0, MAX_PER_SEARCH)
+          if (!mine.length) continue
+          for (const r of mine) push(row.userId, { kind: 'search', event: toAlertEvent(r), artist: row.label })
+          searches.push({ id: row.id, userId: row.userId, eventIds: mine.map((r) => r.id) })
+        }
+      } catch (err) {
+        // One failing search must not hold back the other alerts.
+        console.error('[alerts] search failed', err)
+      }
+    }
+  }
+  return { perUser, searches }
 }
 
 interface MemberInfo {
@@ -266,6 +353,8 @@ async function loadMembers(userIds: string[]): Promise<Map<string, MemberInfo>> 
         notifyNewDate: s.notifyNewDate,
         notifyOnSale: s.notifyOnSale,
         notifyReminder: s.notifyReminder,
+        notifySearch: s.notifySearch,
+        notifyEnding: s.notifyEnding,
       }
       m.token = s.unsubscribeToken
     }
@@ -362,7 +451,7 @@ export async function runAlerts(opts: RunOptions): Promise<RunStats> {
     dryRun: opts.dryRun,
     kinds: opts.kinds,
     configured,
-    pending: { new_date: 0, on_sale: 0, reminder: 0 },
+    pending: { new_date: 0, on_sale: 0, reminder: 0, search: 0, ending: 0 },
     membersWithPending: 0,
     membersWithoutChannel: 0,
     membersProcessed: 0,
@@ -378,7 +467,7 @@ export async function runAlerts(opts: RunOptions): Promise<RunStats> {
     return { ...stats, ok: false, reason: 'Aucun canal configuré (RESEND_API_KEY ou clés VAPID manquantes) : rien n’a été envoyé.' }
   }
 
-  const perUser = await collect(opts.kinds, now)
+  const { perUser, searches } = await collect(opts.kinds, now)
   const userIds = [...perUser.keys()]
   if (!userIds.length) return stats
   const eventIds = [...new Set([...perUser.values()].flat().map((i) => i.event.id))]
@@ -411,7 +500,7 @@ export async function runAlerts(opts: RunOptions): Promise<RunStats> {
     plans.push({ userId, items, channels })
   }
   // Time-sensitive first (reminders, ticket openings), then the rest.
-  plans.sort((a, b) => Number(b.items.some((i) => i.kind !== 'new_date')) - Number(a.items.some((i) => i.kind !== 'new_date')))
+  plans.sort((a, b) => Number(b.items.some((i) => i.kind === 'reminder' || i.kind === 'on_sale')) - Number(a.items.some((i) => i.kind === 'reminder' || i.kind === 'on_sale')))
   const batch = plans.slice(0, MAX_MEMBERS_PER_RUN)
 
   if (opts.dryRun) {
@@ -479,6 +568,9 @@ export async function runAlerts(opts: RunOptions): Promise<RunStats> {
           .onConflictDoNothing()
           .returning({ eventId: alertDeliveries.eventId })
         stats.deliveriesRecorded += rows.length
+        const told = new Set(p.items.filter((i) => i.kind === 'search').map((i) => i.event.id))
+        const served = searches.filter((s) => s.userId === p.userId && s.eventIds.some((id) => told.has(id))).map((s) => s.id)
+        if (served.length) await db.update(savedSearches).set({ lastSentAt: now }).where(inArray(savedSearches.id, served))
       } catch (err) {
         console.error('[alerts] deliveries insert failed', err)
       }

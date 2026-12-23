@@ -311,6 +311,7 @@ export function buildConditions(
     conds.push(sql`(coalesce(${categories.slug}, '') not in ${MUSIC_CATEGORIES} or ${textMatch('~', pattern)})`)
   }
   if (query.seenWithinDays) conds.push(sql`${events.lastSeenAt} >= ${ts(new Date(now.getTime() - query.seenWithinDays * 86400_000))}`)
+  if (query.createdAfter) conds.push(sql`${events.createdAt} > ${ts(new Date(query.createdAfter))}`)
   if (query.excludeTitle) conds.push(sql`lower(${events.title}) <> ${query.excludeTitle.toLowerCase()}`)
   if (window?.key === 'tonight' || window?.key === 'next3h') {
     // Weekly classes stored as one long run (yoga, conversation, atelier hebdo) start
@@ -323,7 +324,8 @@ export function buildConditions(
   if (query.arrondissements?.length) conds.push(inArray(venues.arrondissement, query.arrondissements))
   if (query.free) conds.push(eq(events.priceStatus, 'free'))
   if (query.maxPrice != null && query.maxPrice >= 0) {
-    conds.push(sql`(${events.priceStatus} = 'free' or (${events.priceStatus} = 'paid' and ${events.priceMin} <= ${Math.round(query.maxPrice * 100)}))`)
+    // Sans prix minimum, la fiche affiche le maximum : c'est lui qui compte.
+    conds.push(sql`(${events.priceStatus} = 'free' or (${events.priceStatus} = 'paid' and (case when ${events.priceMin} > 0 then ${events.priceMin} else ${events.priceMax} end) <= ${Math.round(query.maxPrice * 100)}))`)
   }
   if (query.runsEndingWithinDays) {
     conds.push(isLongRunSql)
@@ -531,7 +533,7 @@ export function withTimeout<T>(promise: Promise<T>, ms = 8000, label = 'query'):
 // Keyed by the query only: entries are refreshed in the background every 5 min and
 // the previous result keeps being served while (or if) the refresh fails.
 // 15 min: the catalogue changes twice a day (scrapes); each refresh is a database query.
-const cachedQuery = unstable_cache(runQuery, ['events-query-v6'], { revalidate: 900, tags: ['events'] })
+const cachedQuery = unstable_cache(runQuery, ['events-query-v7'], { revalidate: 900, tags: ['events'] })
 
 /** Cached, time-bucketed event query. Geolocated queries are rounded to ~100 m for cache hits. */
 export function queryEvents(query: EventQuery): Promise<EventPage> {

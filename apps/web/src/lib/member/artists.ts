@@ -213,6 +213,8 @@ export async function getAlertSettings(userId: string): Promise<AlertSettingsVal
         notifyNewDate: alertSettings.notifyNewDate,
         notifyOnSale: alertSettings.notifyOnSale,
         notifyReminder: alertSettings.notifyReminder,
+        notifySearch: alertSettings.notifySearch,
+        notifyEnding: alertSettings.notifyEnding,
       })
       .from(alertSettings)
       .where(eq(alertSettings.userId, userId))

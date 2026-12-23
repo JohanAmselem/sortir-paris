@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { sql } from 'drizzle-orm'
 import postgres from 'postgres'
+import { assertFresh, keepAlive } from './keep-alive'
 
 // Schema imports
 import * as usersSchema from './schema/users'
@@ -79,13 +80,15 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
  * transaction pooler (startup parameters and role settings do not).
  */
 export function withStatementTimeout<T>(ms: number, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return db.transaction(async (tx) => {
-    const t = Math.max(100, Math.round(ms))
+  const queuedAt = Date.now()
+  const t = Math.max(100, Math.round(ms))
+  return keepAlive(db.transaction(async (tx) => {
+    assertFresh(queuedAt, t)
     // idle_in_transaction: if the app gives up (page timeout, frozen function) the
     // transaction would otherwise stay open on a pooled connection for minutes.
     // Two statements: the extended protocol refuses several commands in one query.
     await tx.execute(sql.raw(`set local statement_timeout = ${t}`))
     await tx.execute(sql.raw(`set local idle_in_transaction_session_timeout = ${t + 4000}`))
     return fn(tx)
-  })
+  }))
 }

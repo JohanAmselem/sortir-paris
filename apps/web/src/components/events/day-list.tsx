@@ -104,7 +104,7 @@ export function DayList({
           <section key={g.key} aria-labelledby={id}>
             <h2
               id={id}
-              className="sticky top-14 z-10 -mx-4 flex items-baseline justify-between gap-3 border-b border-border bg-paper/95 px-4 pb-2 pt-4 backdrop-blur-md md:top-16"
+              className="sticky top-14 z-10 -mx-4 flex items-baseline justify-between gap-3 border-b border-border bg-paper px-4 pb-2 pt-4 md:top-16"
             >
               <span className="t-body font-bold text-ink">{g.label}</span>
               {n != null && <span className="t-small shrink-0 text-text-muted">{countLabel(n, categories)}</span>}

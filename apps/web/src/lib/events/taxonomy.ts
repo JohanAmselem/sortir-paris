@@ -71,7 +71,8 @@ export const INTENTS: IntentMeta[] = [
 export const INTENT_BY_SLUG = Object.fromEntries(INTENTS.map((i) => [i.slug, i])) as Record<string, IntentMeta>
 
 /** Keyword rules (POSIX regex, case-insensitive) matched on title + short description + keywords. */
-export const INTENT_RULES: Record<string, { pattern: string; categories?: string[]; excludePattern?: string }> = {
+/** `cinemaPattern` replaces `pattern` for films. */
+export const INTENT_RULES: Record<string, { pattern: string; categories?: string[]; excludePattern?: string; cinemaPattern?: string }> = {
   'en-amoureux': {
     pattern: 'jazz|piano|récital|recital|lyrique|opéra|opera|quatuor|chanson|tango|nocturne|dégustation|degustation|croisière|croisiere|bal |cabaret|romanti|poésie|poesie',
     categories: ['danse', 'theatre'],
@@ -83,7 +84,11 @@ export const INTENT_RULES: Record<string, { pattern: string; categories?: string
     excludePattern: 'bébé|bebe|tout-petits|conférence',
   },
   'en-famille': {
-    pattern: 'enfant|famille|familial|jeune public|kids|dès [0-9]+ ans|des [0-9]+ ans|à partir de [0-9]+ ans|conte|marionnette|goûter|gouter|tout-petits|bébé|bebe',
+    // « conte » en mot entier : sinon « contemporain » ferait de l'art contemporain une sortie en famille.
+    // L'âge s'arrête à 12 ans : « les 20 ans du festival » n'est pas pour les enfants.
+    pattern: 'enfant|famille|familial|jeune public|kids|(des|a partir de) (1[0-2]|[0-9]) ans|(^|[^a-z])conte(s|ur|urs|use|uses)?([^a-z]|$)|marionnette|goûter|gouter|tout-petits|bébé|bebe',
+    // Les sources de cinéma écrivent « familial famille » même pour un drame : il faut un vrai signe.
+    cinemaPattern: 'enfants|jeune public|en famille|toute la famille|pour les familles|kids|goûter|gouter|tout-petits|ciné.?(bébé|bebe|bout|junior|môme|mome)|avec bébé|avec bebe|(des|a partir de) (1[0-2]|[0-9]) ans',
   },
   insolite: {
     pattern: 'insolite|immersi|secret|étonnant|etonnant|atypique|curieux|curiosit|nocturne|souterrain|catacombe|escape|réalité virtuelle|realite virtuelle|inédit|inedit|mystère|mystere',

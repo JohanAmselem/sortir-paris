@@ -166,7 +166,7 @@ export function Chip({
       accessibilityState={{ selected: !!active }}
       accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={4}
+      hitSlop={small ? 5 : 4}
       style={({ pressed }) => [
         styles.chip,
         small && styles.chipSmall,

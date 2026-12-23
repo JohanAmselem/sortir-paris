@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { useSitePath } from '@/lib/use-site-path'
 import { cn } from '@/lib/utils'
 
 const MATCHES: Record<string, string[]> = {
@@ -9,7 +9,7 @@ const MATCHES: Record<string, string[]> = {
 }
 
 export function HeaderNav({ items }: { items: Array<{ href: string; label: string }> }) {
-  const pathname = usePathname()
+  const pathname = useSitePath()
   return (
     <nav aria-label="Navigation principale" className="hidden items-center gap-1 md:flex">
       {items.map((link) => {

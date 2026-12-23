@@ -6,10 +6,12 @@ import { createClient } from '@/lib/supabase/client'
 interface SavedIds {
   /** null tant qu'on ne sait pas (visiteur ou chargement). */
   ids: Set<string> | null
+  /** Connecté ? null tant qu'on ne sait pas. */
+  member: boolean | null
   set: (id: string, saved: boolean) => void
 }
 
-const Ctx = createContext<SavedIds>({ ids: null, set: () => {} })
+const Ctx = createContext<SavedIds>({ ids: null, member: null, set: () => {} })
 
 /**
  * Les sorties gardées du membre, lues une fois par page (GET /api/saves) :
@@ -18,19 +20,23 @@ const Ctx = createContext<SavedIds>({ ids: null, set: () => {} })
  */
 export function SavedIdsProvider({ children }: { children: React.ReactNode }) {
   const [ids, setIds] = useState<Set<string> | null>(null)
+  const [member, setMember] = useState<boolean | null>(null)
 
   useEffect(() => {
     let cancelled = false
     createClient()
       .auth.getSession()
       .then(async ({ data }) => {
+        if (!cancelled) setMember(Boolean(data.session))
         if (!data.session) return
         const res = await fetch('/api/saves', { cache: 'no-store' })
         if (!res.ok) return
         const body = (await res.json()) as { upcoming: Array<{ id: string }>; past: Array<{ id: string }> }
         if (!cancelled) setIds(new Set([...body.upcoming, ...body.past].map((e) => e.id)))
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) setMember((m) => m ?? false)
+      })
     return () => {
       cancelled = true
     }
@@ -45,7 +51,7 @@ export function SavedIdsProvider({ children }: { children: React.ReactNode }) {
     })
   }, [])
 
-  const value = useMemo(() => ({ ids, set }), [ids, set])
+  const value = useMemo(() => ({ ids, member, set }), [ids, member, set])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 

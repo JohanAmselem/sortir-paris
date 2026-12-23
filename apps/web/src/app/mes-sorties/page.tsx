@@ -7,6 +7,8 @@ import { EventImage } from '@/components/ui/event-image'
 import { getSessionUser } from '@/lib/member/api'
 import { getAttendingEvents, getSavedEvents } from '@/lib/member/member'
 import { getFollowFeed, type FollowFeed } from '@/lib/member/follows'
+import { listInvites } from '@/lib/invites'
+import type { InvitesResponse } from '@/lib/api-v2/contract'
 import { mergeOutings, outingGroups, pastGroups, type OutingGroup } from '@/lib/outings'
 import { premier } from '@/lib/agenda-view'
 import { bucketNow } from '@/lib/events/query'
@@ -60,10 +62,11 @@ export default async function MesSortiesPage({ searchParams }: Props) {
     )
   }
 
-  const [saved, going, feed] = await Promise.all([
+  const [saved, going, feed, invites] = await Promise.all([
     safe<Lists>(getSavedEvents(user.id), 'saves'),
     safe<Lists>(getAttendingEvents(user.id), 'attendances'),
     safe<FollowFeed>(getFollowFeed(user.id), 'feed'),
+    safe<InvitesResponse>(listInvites(user.id), 'invites'),
   ])
   const failed = !saved && !going
   const upcoming = mergeOutings(saved?.upcoming ?? [], going?.upcoming ?? [])
@@ -129,6 +132,27 @@ export default async function MesSortiesPage({ searchParams }: Props) {
             </ul>
           </section>
         ))
+      )}
+
+      {!showPast && invites && invites.invites.length > 0 && (
+        <section aria-labelledby="invites-titre" className="mt-12">
+          <h2 id="invites-titre" className="t-title2 text-ink">
+            On y va ?
+          </h2>
+          <ul className="mt-3 divide-y divide-border rounded-2xl border border-border bg-surface px-4">
+            {invites.invites.map((i) => (
+              <li key={i.token}>
+                <Link href={`/on-y-va/${i.token}`} className="flex min-h-14 items-center justify-between gap-3 py-3 hover:text-accent">
+                  <span className="min-w-0">
+                    <span className="t-body block truncate font-semibold text-ink">{i.event.title}</span>
+                    <span className="t-small block truncate text-text-muted">{repliesLine(i.replies)}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-text-muted" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <section aria-labelledby="artistes-titre" className="mt-12">
@@ -202,7 +226,7 @@ export default async function MesSortiesPage({ searchParams }: Props) {
 
       <nav aria-label="Compte" className="mt-10 grid gap-2 sm:grid-cols-2">
         <Link href="/compte/parametres" className="t-body flex min-h-14 items-center justify-between rounded-2xl border border-border bg-surface px-4 font-semibold text-ink hover:border-border-strong">
-          Réglages
+          Mes goûts, ma lettre, mon agenda
           <ChevronRight className="h-4 w-4 text-text-muted" aria-hidden />
         </Link>
         <Link href="/compte/artistes#alertes" className="t-body flex min-h-14 items-center justify-between rounded-2xl border border-border bg-surface px-4 font-semibold text-ink hover:border-border-strong">
@@ -212,6 +236,15 @@ export default async function MesSortiesPage({ searchParams }: Props) {
       </nav>
     </div>
   )
+}
+
+function repliesLine(replies: InvitesResponse['invites'][number]['replies']): string {
+  if (!replies.length) return 'Pas encore de réponse'
+  const yes = replies.filter((r) => r.answer === 'yes').map((r) => r.name)
+  const others = replies.length - yes.length
+  return [yes.length ? `${yes.join(', ')} ${yes.length > 1 ? 'viennent' : 'vient'}` : null, others ? `${others} autre${others > 1 ? 's' : ''} réponse${others > 1 ? 's' : ''}` : null]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function LoginLine({ className }: { className?: string }) {

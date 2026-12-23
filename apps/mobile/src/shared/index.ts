@@ -39,6 +39,18 @@ export {
   scoreQuiz,
 } from '../../../web/src/lib/taste-quiz-data'
 export type { QuizAnswers, QuizQuestion, Archetype, TasteScores } from '../../../web/src/lib/taste-quiz-data'
+export {
+  EMPTY_TASTES,
+  GENRES,
+  GENRE_BY_SLUG,
+  MUSIC_CATEGORIES,
+  BUDGETS,
+  cleanTastes,
+  hasTastes,
+  tastesToParams,
+  tastesSummary,
+} from '../../../web/src/lib/tastes'
+export type { Tastes, Budget } from '../../../web/src/lib/tastes'
 export { buildEventParams } from '../../../web/src/lib/events/params'
 export { containsBlockedWords, BLOCKED_REVIEW_MESSAGE } from '../../../web/src/lib/review-moderation'
 export type { EventQuery } from '../../../web/src/lib/events/types'

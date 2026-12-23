@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { and, eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { db, newsletterSubscribers } from '@sortir/db'
 import { limit } from '@/lib/member/api'
 
 export const dynamic = 'force-dynamic'
 
-// GET /api/newsletter/confirm?token= — double opt-in confirmation link.
+/**
+ * GET /api/newsletter/confirm?token= — double opt-in confirmation link.
+ * Le jeton reste valable après le premier clic : l'antivirus d'une messagerie ouvre
+ * souvent le lien avant la personne, qui lirait « lien invalide ». Il est effacé à la
+ * désinscription : un vieux lien ne réinscrit jamais.
+ */
 export async function GET(request: NextRequest) {
   const url = new URL('/newsletter', request.nextUrl.origin)
   const limited = limit(request, 'newsletter-confirm', 20, 10 * 60_000)
@@ -19,8 +24,8 @@ export async function GET(request: NextRequest) {
   try {
     const updated = await db
       .update(newsletterSubscribers)
-      .set({ confirmed: true, confirmedAt: new Date(), confirmToken: null })
-      .where(and(eq(newsletterSubscribers.confirmToken, token), eq(newsletterSubscribers.unsubscribed, false)))
+      .set({ confirmed: true, confirmedAt: sql`coalesce(${newsletterSubscribers.confirmedAt}, now())`, unsubscribed: false, pausedUntil: null, stoppedReason: null, stoppedAt: null })
+      .where(eq(newsletterSubscribers.confirmToken, token))
       .returning({ id: newsletterSubscribers.id })
     url.searchParams.set('confirmation', updated.length ? 'ok' : 'invalide')
   } catch (err) {

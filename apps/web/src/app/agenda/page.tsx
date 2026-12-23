@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { permanentRedirect } from 'next/navigation'
 import { AgendaView, loadAgenda, mergeParams, type SearchParams } from '@/components/agenda/agenda-view'
-import { agendaHref, isMonthKey } from '@/lib/agenda-view'
+import { agendaHref, isMonthKey, withoutCinema } from '@/lib/agenda-view'
 import { listingMetadata } from '@/lib/seo'
 
 type Props = { searchParams: Promise<SearchParams> }
@@ -16,7 +16,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     sp
   )
   if (q) {
-    const agenda = await loadAgenda(mergeParams(sp).toString())
+    const agenda = await loadAgenda(withoutCinema(mergeParams(sp)).toString())
     meta.title = `« ${q.slice(0, 60)} » : ${agenda.total ?? agenda.events.length} sorties à Paris`
     meta.robots = { index: false, follow: true }
   }

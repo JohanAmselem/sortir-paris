@@ -149,10 +149,21 @@ const loadSignatureVenueIds = unstable_cache(
   { revalidate: 6 * 3600, tags: ['venues'] }
 )
 
+// Next ignore un unstable_cache appelé depuis un autre (runQuery) : la recherche repartait à
+// chaque liste (3 millions de fois). Gardée aussi en mémoire de la fonction, partagée entre requêtes.
+const SIGNATURE_MEMORY_MS = 3600_000
+let signatureMemory: { at: number; ids: Promise<string[]> } | null = null
+
 export async function getSignatureVenueIds(): Promise<string[]> {
+  if (!signatureMemory || Date.now() - signatureMemory.at > SIGNATURE_MEMORY_MS) {
+    signatureMemory = { at: Date.now(), ids: loadSignatureVenueIds() }
+  }
+  const current = signatureMemory
   try {
-    return await withTimeout(loadSignatureVenueIds(), STATEMENT_TIMEOUT_MS + 1500, 'signatureVenueIds')
+    return await withTimeout(current.ids, STATEMENT_TIMEOUT_MS + 1500, 'signatureVenueIds')
   } catch (err) {
+    // Un échec ne reste pas en mémoire.
+    if (signatureMemory === current) signatureMemory = null
     console.error('[events] signature venues failed', err)
     return []
   }

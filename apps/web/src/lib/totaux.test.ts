@@ -1,0 +1,48 @@
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('@sortir/db', () => ({ db: {}, withStatementTimeout: vi.fn() }))
+import { alerte, jours, mesuresDActivite, mesuresDesCompteurs } from './totaux'
+
+const valeur = (m: Array<{ jour: string; mesure: string; detail?: string; valeur: number }>, jour: string, mesure: string, detail?: string) =>
+  m.find((x) => x.jour === jour && x.mesure === mesure && x.detail === detail)?.valeur
+
+describe('totaux par jour', () => {
+  it('passe les mois et le changement d’heure sans sauter ni doubler un jour', () => {
+    expect(jours('2026-10-24', '2026-10-26')).toEqual(['2026-10-24', '2026-10-25', '2026-10-26'])
+    expect(jours('2026-12-31', '2027-01-01')).toEqual(['2026-12-31', '2027-01-01'])
+  })
+  it('un jour sans visite vaut 0, un jour d’avant le compteur est absent', () => {
+    const m = mesuresDesCompteurs(
+      [
+        { jour: '2026-12-28', genre: 'page', cle: '/', nombre: 3 },
+        { jour: '2026-12-28', genre: 'page', cle: 'autres_pages', nombre: 2 },
+        { jour: '2026-12-28', genre: 'visiteurs', cle: '', nombre: 2 },
+        { jour: '2026-12-28', genre: 'provenance', cle: 'google', nombre: 5 },
+      ],
+      { site: '2026-12-28', appli: null }, '2026-12-20', '2026-12-29'
+    )
+    expect(valeur(m, '2026-12-28', 'pages_vues')).toBe(5)
+    expect(valeur(m, '2026-12-28', 'visiteurs')).toBe(2)
+    expect(valeur(m, '2026-12-28', 'pages', '/')).toBe(3)
+    expect(valeur(m, '2026-12-28', 'provenances', 'google')).toBe(5)
+    expect(valeur(m, '2026-12-29', 'visiteurs')).toBe(0)
+    expect(valeur(m, '2026-12-27', 'visiteurs')).toBeUndefined()
+    // L'appli n'a encore rien envoyé : elle est absente, pas à zéro.
+    expect(m.some((x) => x.mesure.startsWith('appli_'))).toBe(false)
+  })
+  it('l’activité commence au premier compte, jamais avant la date demandée', () => {
+    const m = mesuresDActivite([{ jour: '2026-12-28', mesure: 'inscriptions', valeur: 4 }], '2026-10-01', '2026-12-27', '2026-12-28')
+    expect(valeur(m, '2026-12-28', 'inscriptions')).toBe(4)
+    expect(valeur(m, '2026-12-27', 'inscriptions')).toBe(0)
+    expect(m).toHaveLength(10)
+  })
+  it('signale une collecte arrêtée et un compteur muet, et se tait quand tout va bien', () => {
+    const t = Date.parse('2026-12-28T06:00:00Z')
+    const e = { comptes_total: 1, actifs_30j: 1, lettre_abonnes: 0, sorties_a_venir: 1, derniere_collecte: '2026-12-28T04:00:00Z', compteur_allume: true }
+    expect(alerte(e, 12, t)).toBeUndefined()
+    expect(alerte(e, null, t)).toBeUndefined()
+    expect(alerte(e, 0, t)).toContain('Aucune visite comptée hier')
+    expect(alerte({ ...e, derniere_collecte: '2026-12-26T04:00:00Z' }, 12, t)).toContain('36 heures')
+    expect(alerte({ ...e, compteur_allume: false }, 0, t)).toBe('Le compteur de visites est éteint.')
+  })
+})

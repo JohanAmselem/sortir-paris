@@ -37,6 +37,14 @@ géocodage par nom, séries, dédoublonnage, reclassement des catégories).
 À appliquer **avant** de déployer `feat/appli-mobile` : le code lit ces colonnes (envoi des alertes, réglages).
 Retour arrière : `0012_appli_mobile_RETOUR_ARRIERE.sql`, après avoir redéployé un code qui ne les lit plus.
 
+### Mesure des visites (28 décembre 2026)
+
+| Fichier | Quoi | Risque |
+|---|---|---|
+| `0016_mesure_visites.sql` | Compteurs par jour (visiteurs, pages, provenances, appareils, appli), sans cookie ni donnée sur une personne ; empreinte du jour oubliée le lendemain. Interrupteur `app_flags.mesure_visites`, allumé. Lus par `GET /api/totaux` (clé `TOTAUX_SECRET`). | Faible : trois tables neuves, aucune table existante touchée |
+
+À appliquer **avant** de déployer le code. Retour arrière : `0016_mesure_visites_RETOUR_ARRIERE.sql`.
+
 ## Appliquer
 
 Supabase, SQL Editor : coller le contenu de chaque fichier dans l’ordre, puis *Run*. Ou en ligne de commande :

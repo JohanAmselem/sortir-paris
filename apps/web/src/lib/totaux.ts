@@ -1,0 +1,120 @@
+/**
+ * Totaux par jour lus chaque matin par le tableau de bord de l'éditeur (GET /api/totaux).
+ * Des nombres seulement : aucun nom, aucune adresse, aucun compte.
+ */
+import { sql } from 'drizzle-orm'
+import { db, withStatementTimeout } from '@sortir/db'
+
+export interface Mesure { jour: string; mesure: string; detail?: string; valeur: number }
+export interface LigneCompteur { jour: string; genre: string; cle: string; nombre: number }
+export interface LigneActivite { jour: string; mesure: string; valeur: number }
+export interface Etat {
+  comptes_total: number
+  actifs_30j: number
+  lettre_abonnes: number
+  sorties_a_venir: number
+  derniere_collecte: string | null
+  compteur_allume: boolean
+  alerte?: string
+}
+
+const ACTIVITES = ['inscriptions', 'membres_actifs', 'sorties_gardees', 'alertes_creees', 'lettre_inscriptions']
+const DETAILS: Record<string, string> = { page: 'pages', provenance: 'provenances', appareil: 'appareils', appli_version: 'appli_versions' }
+
+export function jours(de: string, a: string): string[] {
+  const liste: string[] = []
+  for (let t = Date.parse(de); t <= Date.parse(a); t += 86_400_000) liste.push(new Date(t).toISOString().slice(0, 10))
+  return liste
+}
+
+/**
+ * Un jour où le compteur tournait sans rien recevoir vaut 0 ; un jour d'avant sa mise en route est absent.
+ * `debut` : le premier jour jamais compté, `null` si rien ne l'a encore été.
+ */
+export function mesuresDesCompteurs(lignes: LigneCompteur[], debuts: { site: string | null; appli: string | null }, depuis: string, aujourdhui: string): Mesure[] {
+  const somme = new Map<string, number>()
+  const mesures: Mesure[] = []
+  for (const l of lignes) {
+    if (DETAILS[l.genre]) mesures.push({ jour: l.jour, mesure: DETAILS[l.genre], detail: l.cle, valeur: l.nombre })
+    const total = l.genre === 'page' ? 'pages_vues' : DETAILS[l.genre] ? null : l.genre
+    if (total) somme.set(`${l.jour}|${total}`, (somme.get(`${l.jour}|${total}`) ?? 0) + l.nombre)
+  }
+  const ajouter = (debut: string | null, noms: string[]) => {
+    if (!debut) return
+    for (const jour of jours(debut > depuis ? debut : depuis, aujourdhui))
+      for (const mesure of noms) mesures.push({ jour, mesure, valeur: somme.get(`${jour}|${mesure}`) ?? 0 })
+  }
+  ajouter(debuts.site, ['visiteurs', 'pages_vues'])
+  ajouter(debuts.appli, ['appli_utilisateurs', 'appli_ouvertures'])
+  return mesures
+}
+
+export function mesuresDActivite(lignes: LigneActivite[], debut: string, depuis: string, aujourdhui: string): Mesure[] {
+  const recues = new Map(lignes.map((l) => [`${l.jour}|${l.mesure}`, l.valeur]))
+  return jours(debut > depuis ? debut : depuis, aujourdhui).flatMap((jour) =>
+    ACTIVITES.map((mesure) => ({ jour, mesure, valeur: recues.get(`${jour}|${mesure}`) ?? 0 }))
+  )
+}
+
+/** Ce qui mérite d'être signalé, en clair ; rien quand tout va bien. */
+export function alerte(e: Omit<Etat, 'alerte'>, vuesHier: number | null, maintenant: number): string | undefined {
+  const dits: string[] = []
+  if (!e.derniere_collecte) dits.push('Aucune collecte de sorties réussie.')
+  else if (maintenant - Date.parse(e.derniere_collecte) > 36 * 3_600_000) dits.push('Aucune collecte de sorties réussie depuis plus de 36 heures.')
+  if (!e.compteur_allume) dits.push('Le compteur de visites est éteint.')
+  else if (vuesHier === 0) dits.push('Aucune visite comptée hier.')
+  return dits.join(' ') || undefined
+}
+
+export async function lireTotaux(depuis: string, maintenant = new Date()): Promise<{ version: 1; mesures: Mesure[]; etat: Etat }> {
+  // Une lecture suffit à oublier les empreintes de la veille, même un jour sans visite.
+  await db.execute(sql`select mesure_purger()`)
+  return withStatementTimeout(20_000, async (tx) => {
+    const [repere] = (await tx.execute(sql`
+      select to_char(now() at time zone 'Europe/Paris', 'YYYY-MM-DD') as aujourdhui,
+        (select to_char(min(jour), 'YYYY-MM-DD') from mesure_compteurs where genre = 'page') as site,
+        (select to_char(min(jour), 'YYYY-MM-DD') from mesure_compteurs where genre = 'appli_ouvertures') as appli,
+        (select to_char(min(created_at) at time zone 'Europe/Paris', 'YYYY-MM-DD') from users) as comptes`)) as unknown as Array<{
+      aujourdhui: string; site: string | null; appli: string | null; comptes: string | null
+    }>
+    // 40 pages par jour, le reste regroupé : le total des pages vues reste exact.
+    const compteurs = (await tx.execute(sql`
+      with rangs as (
+        select jour, genre, cle, nombre, row_number() over (partition by jour, genre order by nombre desc, cle) as rang
+        from mesure_compteurs where jour >= ${depuis}::date)
+      select to_char(jour, 'YYYY-MM-DD') as jour, genre, case when genre = 'page' and rang > 40 then 'autres_pages' else cle end as cle,
+        sum(nombre)::int as nombre
+      from rangs group by 1, 2, 3`)) as unknown as LigneCompteur[]
+    const activite = (await tx.execute(sql`
+      with borne as (select ${depuis}::date::timestamp at time zone 'Europe/Paris' as de),
+      faits as (
+        select 'inscriptions' as mesure, created_at as quand, id as qui from users, borne where created_at >= de
+        union all select 'sorties_gardees', created_at, user_id from user_saves, borne where created_at >= de
+        union all select 'alertes_creees', created_at, user_id from user_follows, borne where created_at >= de
+        union all select 'consultations', viewed_at, user_id from user_views, borne where viewed_at >= de
+        union all select 'lettre_inscriptions', confirmed_at, id from newsletter_subscribers, borne where confirmed and confirmed_at >= de),
+      dates as (select mesure, qui, to_char(quand at time zone 'Europe/Paris', 'YYYY-MM-DD') as jour from faits)
+      select jour, mesure, count(*)::int as valeur from dates where mesure <> 'consultations' group by 1, 2
+      union all select jour, 'membres_actifs', count(distinct qui)::int from dates where mesure <> 'lettre_inscriptions' group by 1`)) as unknown as LigneActivite[]
+    const [e] = (await tx.execute(sql`
+      select (select count(*)::int from users) as comptes_total,
+        (select count(distinct qui)::int from (
+          select user_id as qui from user_saves where created_at >= now() - interval '30 days'
+          union all select user_id from user_follows where created_at >= now() - interval '30 days'
+          union all select user_id from user_views where viewed_at >= now() - interval '30 days'
+          union all select id from users where created_at >= now() - interval '30 days') a) as actifs_30j,
+        (select count(*)::int from newsletter_subscribers where confirmed and not unsubscribed) as lettre_abonnes,
+        (select count(*)::int from events where status = 'active' and start_date >= now()) as sorties_a_venir,
+        (select to_char(max(finished_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') from ingestion_logs where status in ('success', 'partial')) as derniere_collecte,
+        coalesce((select enabled from app_flags where key = 'mesure_visites'), false) as compteur_allume`)) as unknown as Array<Omit<Etat, 'alerte'>>
+    const { aujourdhui, site, appli, comptes } = repere
+    const mesures = [
+      ...mesuresDesCompteurs(compteurs, { site, appli }, depuis, aujourdhui),
+      ...(comptes ? mesuresDActivite(activite, comptes, depuis, aujourdhui) : []),
+    ]
+    const hier = new Date(Date.parse(aujourdhui) - 86_400_000).toISOString().slice(0, 10)
+    const vuesHier = mesures.find((m) => m.jour === hier && m.mesure === 'pages_vues')?.valeur ?? null
+    const dit = alerte(e, vuesHier, maintenant.getTime())
+    return { version: 1 as const, mesures, etat: dit ? { ...e, alerte: dit } : e }
+  })
+}

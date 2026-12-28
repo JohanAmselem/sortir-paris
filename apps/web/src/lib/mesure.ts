@@ -1,0 +1,72 @@
+/**
+ * Mesure des visites, sans cookie ni stockage dans le navigateur : des nombres par jour (packages/db/sql/0016).
+ * Rien de ce qu'un visiteur saisit n'arrive en base : pages connues, provenances et appareils de listes fermées.
+ */
+import { createHash } from 'crypto'
+
+export const ROBOT_UA =
+  /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|whatsapp|telegram|discord|preview|headless|lighthouse|pingdom|uptime|monitor|curl|wget|python-requests|httpclient|go-http|axios|node-fetch/i
+
+const PAGES = new Set([
+  '/', '/ce-soir', '/ce-week-end', '/gratuit', '/agenda', '/carte', '/lieux', '/instagram', '/trois-choix', '/alertes-concerts',
+  '/newsletter', '/newsletter/gerer', '/mes-sorties', '/compte', '/compte/artistes', '/compte/parametres', '/login', '/on-y-va/nouveau',
+  '/confidentialite', '/mentions-legales', '/suppression-compte', '/alertes/desinscription',
+])
+/** Les pages qui portent un nom de sortie, de lieu ou de date : l'adresse est gardée si elle en a la forme. */
+const FICHES = /^\/(agenda|categories|evenements|films|lieux|oeuvres|paris)(\/[a-z0-9_-]{1,120}){1,2}$/
+
+/** L'adresse à compter ; `null` pour ce qui ne se compte pas (l'admin). Un lien personnel perd son jeton. */
+export function pageMesuree(chemin: unknown): string | null {
+  if (typeof chemin !== 'string' || !chemin.startsWith('/') || chemin.length > 2000) return null
+  const page = chemin.split(/[?#]/)[0].replace(/(.)\/+$/, '$1')
+  if (/^\/(admin|api)(\/|$)/.test(page)) return null
+  if (PAGES.has(page) || (FICHES.test(page) && page.length <= 160)) return page
+  if (page.startsWith('/on-y-va/')) return '/on-y-va'
+  return 'autres_pages'
+}
+
+/** Dans l'ordre : Gmail et Gemini passent avant le moteur de recherche Google. */
+const SITES: Array<[RegExp, string]> = [
+  [/(^|\.)(mail\.google\.com|outlook\.live\.com|outlook\.office\.com|mail\.yahoo\.com)$|^com\.google\.android\.gm$/, 'email'],
+  [/(^|\.)(chatgpt\.com|openai\.com|perplexity\.ai|claude\.ai|gemini\.google\.com|copilot\.microsoft\.com|chat\.mistral\.ai)$/, 'ia'],
+  [/(^|\.)google\.[a-z.]+$|^com\.google\.android\.googlequicksearchbox$/, 'google'],
+  [/(^|\.)bing\.com$/, 'bing'],
+  [/(^|\.)duckduckgo\.com$/, 'duckduckgo'],
+  [/(^|\.)qwant\.com$/, 'qwant'],
+  [/(^|\.)ecosia\.org$/, 'ecosia'],
+  [/(^|\.)instagram\.com$/, 'instagram'],
+  [/(^|\.)(facebook\.com|fb\.com|fb\.me)$/, 'facebook'],
+  [/(^|\.)tiktok\.com$/, 'tiktok'],
+  [/(^|\.)(youtube\.com|youtu\.be)$/, 'youtube'],
+  [/(^|\.)(linkedin\.com|lnkd\.in)$/, 'linkedin'],
+  [/(^|\.)(x\.com|twitter\.com|t\.co)$/, 'x'],
+]
+const CAMPAGNES = new Set(['google', 'instagram', 'facebook', 'tiktok', 'youtube', 'linkedin', 'email'])
+
+/** D'où vient la visite, ramené à une liste fermée : campagne marquée, site d'origine, ou accès direct. */
+export function provenance(hote: unknown, campagne: unknown, notreHote: string): string {
+  if (typeof campagne === 'string' && campagne.trim()) {
+    const c = campagne.trim().toLowerCase()
+    return c === 'newsletter' || c === 'mail' ? 'email' : CAMPAGNES.has(c) ? c : 'campagne'
+  }
+  if (typeof hote !== 'string' || !hote) return 'direct'
+  const h = hote.toLowerCase()
+  if (h.replace(/^www\./, '') === notreHote.toLowerCase().replace(/^www\./, '')) return 'interne'
+  return SITES.find(([motif]) => motif.test(h))?.[1] ?? 'autre_site'
+}
+
+export function appareil(ua: string): 'mobile' | 'tablette' | 'ordinateur' {
+  if (/ipad|tablet|android(?!.*mobile)/i.test(ua)) return 'tablette'
+  return /mobi|iphone|android/i.test(ua) ? 'mobile' : 'ordinateur'
+}
+
+/** « ios 2.0.0 », ou `null` si ce n'est pas l'appli qui parle. */
+export function versionAppli(systeme: unknown, version: unknown): string | null {
+  if (systeme !== 'ios' && systeme !== 'android') return null
+  return typeof version === 'string' && /^\d{1,3}(\.\d{1,3}){1,2}$/.test(version) ? `${systeme} ${version}` : null
+}
+
+/** Ce qui part en base à la place de l'adresse IP ; la base y mêle la clé du jour, puis l'oublie. */
+export function empreinte(ip: string, ...reste: string[]): string {
+  return createHash('sha256').update([ip, ...reste].join('|')).digest('hex')
+}

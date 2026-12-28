@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+import { ROBOT_UA, appareil, empreinte, pageMesuree, provenance, versionAppli } from './mesure'
+
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1'
+
+describe('pageMesuree', () => {
+  it('garde les pages connues et les fiches, sans paramètres', () => {
+    expect(pageMesuree('/')).toBe('/')
+    expect(pageMesuree('/agenda/?q=jazz&max=20')).toBe('/agenda')
+    expect(pageMesuree('/agenda/janvier-2027/concerts')).toBe('/agenda/janvier-2027/concerts')
+    expect(pageMesuree('/evenements/nuit-des-musees-2027')).toBe('/evenements/nuit-des-musees-2027')
+  })
+  it('ne garde jamais le jeton d’un lien personnel, ni une adresse inventée', () => {
+    expect(pageMesuree('/on-y-va/AbC123xyz456')).toBe('/on-y-va')
+    expect(pageMesuree('/on-y-va/nouveau')).toBe('/on-y-va/nouveau')
+    expect(pageMesuree('/newsletter/gerer?token=secret')).toBe('/newsletter/gerer')
+    expect(pageMesuree('/marie@exemple.fr')).toBe('autres_pages')
+    expect(pageMesuree('/evenements/Marie Dupont')).toBe('autres_pages')
+  })
+  it('ne compte ni l’admin ni ce qui n’est pas une adresse', () => {
+    expect(pageMesuree('/admin/instagram')).toBeNull()
+    expect(pageMesuree('https://ailleurs.test/')).toBeNull()
+    expect(pageMesuree(undefined)).toBeNull()
+  })
+})
+
+describe('provenance', () => {
+  const p = (hote: unknown, campagne?: unknown) => provenance(hote, campagne, 'www.panameclub.fr')
+  it('range chaque site dans une liste fermée', () => {
+    expect(p(null)).toBe('direct')
+    expect(p('panameclub.fr')).toBe('interne')
+    expect(p('www.google.fr')).toBe('google')
+    expect(p('mail.google.com')).toBe('email')
+    expect(p('gemini.google.com')).toBe('ia')
+    expect(p('l.instagram.com')).toBe('instagram')
+    expect(p('com.google.android.googlequicksearchbox')).toBe('google')
+    expect(p('fakegoogle.com.attaque.test')).toBe('autre_site')
+  })
+  it('une campagne marquée passe avant le site d’origine', () => {
+    expect(p('www.google.fr', 'newsletter')).toBe('email')
+    expect(p(null, 'Instagram')).toBe('instagram')
+    expect(p(null, 'nimporte quoi')).toBe('campagne')
+  })
+})
+
+describe('appareil, appli, empreinte', () => {
+  it('reconnaît téléphone, tablette et ordinateur', () => {
+    expect(appareil(IPHONE)).toBe('mobile')
+    expect(appareil('Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 Chrome/143.0 Mobile Safari/537.36')).toBe('mobile')
+    expect(appareil('Mozilla/5.0 (Linux; Android 16; SM-X910) AppleWebKit/537.36 Chrome/143.0 Safari/537.36')).toBe('tablette')
+    expect(appareil('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/143.0 Safari/537.36')).toBe('ordinateur')
+    expect(ROBOT_UA.test(IPHONE)).toBe(false)
+  })
+  it('n’accepte qu’un système et une version bien formés', () => {
+    expect(versionAppli('ios', '2.0.0')).toBe('ios 2.0.0')
+    expect(versionAppli('windows', '2.0.0')).toBeNull()
+    expect(versionAppli('android', '2.0.0; drop')).toBeNull()
+  })
+  it('ne laisse sortir ni l’adresse ni le navigateur', () => {
+    expect(empreinte('1.2.3.4', IPHONE)).toMatch(/^[0-9a-f]{64}$/)
+    expect(empreinte('1.2.3.4', IPHONE)).not.toBe(empreinte('1.2.3.5', IPHONE))
+  })
+})

@@ -30,6 +30,23 @@ describe('totaux par jour', () => {
     // L'appli n'a encore rien envoyé : elle est absente, pas à zéro.
     expect(m.some((x) => x.mesure.startsWith('appli_'))).toBe(false)
   })
+  it('laisse de côté les jours faussés par les robots, et montre ceux qui sont écartés', () => {
+    const lignes = [
+      { jour: '2026-12-28', genre: 'page', cle: '/', nombre: 186 },
+      { jour: '2026-12-28', genre: 'visiteurs', cle: '', nombre: 157 },
+      { jour: '2026-12-28', genre: 'appli_ouvertures', cle: '', nombre: 1 },
+      { jour: '2026-12-29', genre: 'page', cle: '/', nombre: 4 },
+      { jour: '2026-12-29', genre: 'appareil', cle: 'mobile', nombre: 4 },
+      { jour: '2026-12-29', genre: 'appareil', cle: 'robot', nombre: 9 },
+    ]
+    const m = mesuresDesCompteurs(lignes, { site: '2026-12-29', appli: '2026-12-28' }, '2026-12-21', '2026-12-29')
+    expect(m.filter((x) => x.jour === '2026-12-28').map((x) => x.mesure).sort()).toEqual(['appli_ouvertures', 'appli_utilisateurs'])
+    expect(valeur(m, '2026-12-29', 'pages_vues')).toBe(4)
+    expect(valeur(m, '2026-12-29', 'appareils', 'mobile')).toBe(4)
+    expect(valeur(m, '2026-12-29', 'appareils', 'Robots écartés (hors total)')).toBe(9)
+    // Avant la première visite triée, le site ne donne rien plutôt qu'un faux nombre.
+    expect(mesuresDesCompteurs(lignes.slice(0, 3), { site: null, appli: null }, '2026-12-21', '2026-12-28')).toEqual([])
+  })
   it('l’activité commence au premier compte, jamais avant la date demandée', () => {
     const m = mesuresDActivite([{ jour: '2026-12-28', mesure: 'inscriptions', valeur: 4 }], '2026-10-01', '2026-12-27', '2026-12-28')
     expect(valeur(m, '2026-12-28', 'inscriptions')).toBe(4)

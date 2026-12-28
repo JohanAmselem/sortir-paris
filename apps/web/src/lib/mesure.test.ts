@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ROBOT_UA, appareil, empreinte, pageMesuree, provenance, versionAppli } from './mesure'
+import { ROBOT_UA, appareil, empreinte, pageMesuree, provenance, robotDeguise, versionAppli } from './mesure'
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1'
 
@@ -50,6 +50,20 @@ describe('appareil, appli, empreinte', () => {
     expect(appareil('Mozilla/5.0 (Linux; Android 16; SM-X910) AppleWebKit/537.36 Chrome/143.0 Safari/537.36')).toBe('tablette')
     expect(appareil('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/143.0 Safari/537.36')).toBe('ordinateur')
     expect(ROBOT_UA.test(IPHONE)).toBe(false)
+  })
+  it('écarte les robots déguisés, pas les vrais navigateurs', () => {
+    const chrome = (systeme: string) => `Mozilla/5.0 (${systeme}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36`
+    expect(robotDeguise(chrome('X11; Linux x86_64'))).toBe(true)
+    expect(robotDeguise('Mozilla/5.0 (compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)')).toBe(true)
+    expect(robotDeguise('Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0')).toBe(true)
+    for (const vrai of [
+      IPHONE,
+      chrome('Macintosh; Intel Mac OS X 10_15_7'),
+      chrome('Windows NT 10.0; Win64; x64'),
+      chrome('Linux; Android 10; K'),
+      chrome('X11; CrOS x86_64 14541.0.0'),
+      'Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0',
+    ]) expect(robotDeguise(vrai), vrai).toBe(false)
   })
   it('n’accepte qu’un système et une version bien formés', () => {
     expect(versionAppli('ios', '2.0.0')).toBe('ios 2.0.0')

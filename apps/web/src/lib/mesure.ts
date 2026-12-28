@@ -7,6 +7,15 @@ import { createHash } from 'crypto'
 export const ROBOT_UA =
   /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|whatsapp|telegram|discord|preview|headless|lighthouse|pingdom|uptime|monitor|curl|wget|python-requests|httpclient|go-http|axios|node-fetch/i
 
+/**
+ * Un robot qui se présente comme un navigateur : l'agent « compatible; », ou Chrome sur un ordinateur Linux. Relevé du
+ * 28/12/2026 : 123 pages sur 203, presque toutes lues depuis des centres de données. Les rares vrais Chrome sous Linux
+ * partent avec eux ; Firefox sous Linux, Chromebook et Android restent comptés.
+ */
+export function robotDeguise(ua: string): boolean {
+  return /\bcompatible;/i.test(ua) || /\bX11;[^)]*\bLinux\b[^)]*\).*\bChrome\//.test(ua)
+}
+
 const PAGES = new Set([
   '/', '/ce-soir', '/ce-week-end', '/gratuit', '/agenda', '/carte', '/lieux', '/instagram', '/trois-choix', '/alertes-concerts',
   '/newsletter', '/newsletter/gerer', '/mes-sorties', '/compte', '/compte/artistes', '/compte/parametres', '/login', '/on-y-va/nouveau',

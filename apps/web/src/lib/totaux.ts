@@ -21,6 +21,10 @@ export interface Etat {
 const ACTIVITES = ['inscriptions', 'membres_actifs', 'sorties_gardees', 'alertes_creees', 'lettre_inscriptions']
 const DETAILS: Record<string, string> = { page: 'pages', provenance: 'provenances', appareil: 'appareils', appli_version: 'appli_versions' }
 
+/** Avant ce jour, des robots déguisés en navigateurs comptaient comme des visiteurs : ces lignes restent en base, sans être données. */
+export const SITE_DEPUIS = '2026-12-29'
+const ROBOTS = 'Robots écartés (hors total)'
+
 export function jours(de: string, a: string): string[] {
   const liste: string[] = []
   for (let t = Date.parse(de); t <= Date.parse(a); t += 86_400_000) liste.push(new Date(t).toISOString().slice(0, 10))
@@ -35,7 +39,9 @@ export function mesuresDesCompteurs(lignes: LigneCompteur[], debuts: { site: str
   const somme = new Map<string, number>()
   const mesures: Mesure[] = []
   for (const l of lignes) {
-    if (DETAILS[l.genre]) mesures.push({ jour: l.jour, mesure: DETAILS[l.genre], detail: l.cle, valeur: l.nombre })
+    if (!l.genre.startsWith('appli_') && (!debuts.site || l.jour < debuts.site)) continue
+    const detail = l.genre === 'appareil' && l.cle === 'robot' ? ROBOTS : l.cle
+    if (DETAILS[l.genre]) mesures.push({ jour: l.jour, mesure: DETAILS[l.genre], detail, valeur: l.nombre })
     const total = l.genre === 'page' ? 'pages_vues' : DETAILS[l.genre] ? null : l.genre
     if (total) somme.set(`${l.jour}|${total}`, (somme.get(`${l.jour}|${total}`) ?? 0) + l.nombre)
   }
@@ -72,7 +78,7 @@ export async function lireTotaux(depuis: string, maintenant = new Date()): Promi
   return withStatementTimeout(20_000, async (tx) => {
     const [repere] = (await tx.execute(sql`
       select to_char(now() at time zone 'Europe/Paris', 'YYYY-MM-DD') as aujourdhui,
-        (select to_char(min(jour), 'YYYY-MM-DD') from mesure_compteurs where genre = 'page') as site,
+        (select to_char(min(jour), 'YYYY-MM-DD') from mesure_compteurs where genre = 'page' and jour >= ${SITE_DEPUIS}::date) as site,
         (select to_char(min(jour), 'YYYY-MM-DD') from mesure_compteurs where genre = 'appli_ouvertures') as appli,
         (select to_char(min(created_at) at time zone 'Europe/Paris', 'YYYY-MM-DD') from users) as comptes`)) as unknown as Array<{
       aujourdhui: string; site: string | null; appli: string | null; comptes: string | null

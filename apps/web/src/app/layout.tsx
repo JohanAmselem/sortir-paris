@@ -36,7 +36,8 @@ export const metadata: Metadata = {
   },
   twitter: { card: 'summary_large_image' },
   verification: {
-    google: 'X1NKo4arOgih-em9dFreJ4wnXL_uNek-dlbYomcNmes',
+    // Un code par compte Google propriétaire du site dans Search Console.
+    google: ['X1NKo4arOgih-em9dFreJ4wnXL_uNek-dlbYomcNmes', 'c2KhUYSyAbxNLy6r_KUle5LZRid_aRhLjriEVmowhRU'],
   },
   icons: { icon: '/icon.svg', apple: '/apple-icon.png' },
   manifest: '/manifest.json',

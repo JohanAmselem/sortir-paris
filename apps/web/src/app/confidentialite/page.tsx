@@ -59,7 +59,7 @@ const DATA = [
   { what: 'Journaux techniques', detail: 'Adresse IP, pages demandées, erreurs : nécessaires au fonctionnement et à la sécurité du site.' },
   {
     what: 'Mesure d’audience',
-    detail: 'Sur le site et dans l’appli, des compteurs par jour tenus par nos soins, sans cookie ni stockage sur ton appareil : pages vues, site d’où l’on vient, type d’appareil, version de l’appli. Pour ne compter un visiteur qu’une fois par jour, ton adresse IP et le type de ton navigateur deviennent une empreinte mêlée à une clé tirée au hasard ; clé et empreinte sont supprimées dès le lendemain et ne servent à rien d’autre. Le signal « Global Privacy Control » de ton navigateur arrête ce comptage sur le site. Dans l’appli aussi, une mesure d’usage hébergée dans l’Union européenne (PostHog), sans identifiant publicitaire ni suivi entre applications : des statistiques sur les écrans et fonctions utilisés.',
+    detail: 'Sur le site et dans l’appli, des compteurs par jour tenus par nos soins, sans cookie ni stockage sur ton appareil : pages vues, site d’où l’on vient, type d’appareil, version de l’appli. Pour ne compter un visiteur qu’une fois par jour, ton adresse IP et le type de ton navigateur deviennent une empreinte mêlée à une clé tirée au hasard ; clé et empreinte sont supprimées dès le lendemain et ne servent à rien d’autre. Le signal « Global Privacy Control » de ton navigateur arrête ce comptage sur le site.',
   },
 ]
 
@@ -75,7 +75,6 @@ const PROCESSORS: Array<{ name: string; role: string; where?: string }> = [
   { name: 'Google', role: 'Connexion avec Google, uniquement si tu la choisis ; envoi des notifications sur Android (Firebase Cloud Messaging)' },
   { name: 'Apple', role: 'Connexion avec Apple, uniquement si tu la choisis ; envoi des notifications sur iPhone' },
   { name: 'Expo (650 Industries)', role: 'Acheminement des notifications de l’appli vers Apple et Google (États-Unis) : le jeton de l’appareil et le texte de la notification' },
-  { name: 'PostHog', role: 'Mesure d’usage de l’appli', where: 'Union européenne (Francfort)' },
   {
     name: 'Spotify',
     role: 'Import de tes artistes, uniquement si tu le choisis : on lit les noms d’artistes, aucun jeton d’accès n’est conservé',

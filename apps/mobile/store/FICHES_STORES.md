@@ -74,7 +74,7 @@ sortir,concert,expo,théâtre,ce soir,week-end,gratuit,agenda,spectacle,humour,j
 | Nom | Oui (si donné par Apple / Google) | Oui | Non | Fonctionnement de l'appli |
 | Identifiant utilisateur | Oui | Oui | Non | Fonctionnement de l'appli |
 | Interactions avec l'appli (sorties gardées, suivis) | Oui | Oui | Non | Fonctionnement, personnalisation |
-| Données d'usage (écrans, fonctions) | Oui (PostHog UE) | Non | Non | Analyse |
+| Données d'usage (ouvertures de l'appli, système et version) | Oui (compteur maison, sans identifiant) | Non | Non | Analyse |
 | Position approximative | Oui, par prudence : les coordonnées arrondies (~100 m) partent avec la recherche « près de moi » et peuvent rester dans les journaux techniques ; jamais enregistrées dans le compte | Non | Non | Fonctionnement de l'appli |
 | Identifiants publicitaires | Non | — | — | — |
 

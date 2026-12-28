@@ -34,6 +34,14 @@ export function pageMesuree(chemin: unknown): string | null {
   return 'autres_pages'
 }
 
+/** Les inscriptions se rangent parmi les provenances, sous ce préfixe : « compte:/films/naza ». */
+export const COMPTE = 'compte:'
+
+/** La page d'où part une inscription : celle où l'on revient ensuite, sinon celle lue juste avant la connexion. */
+export function pageInscription(retour: string, precedente: unknown): string {
+  return (retour === '/' ? null : pageMesuree(retour)) ?? pageMesuree(precedente) ?? 'origine_inconnue'
+}
+
 /** Dans l'ordre : Gmail et Gemini passent avant le moteur de recherche Google. */
 const SITES: Array<[RegExp, string]> = [
   [/(^|\.)(mail\.google\.com|outlook\.live\.com|outlook\.office\.com|mail\.yahoo\.com)$|^com\.google\.android\.gm$/, 'email'],

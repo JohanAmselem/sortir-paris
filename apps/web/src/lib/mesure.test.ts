@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ROBOT_UA, appareil, empreinte, pageMesuree, provenance, robotDeguise, versionAppli } from './mesure'
+import { ROBOT_UA, appareil, empreinte, pageInscription, pageMesuree, provenance, robotDeguise, versionAppli } from './mesure'
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1'
 
@@ -21,6 +21,16 @@ describe('pageMesuree', () => {
     expect(pageMesuree('/admin/instagram')).toBeNull()
     expect(pageMesuree('https://ailleurs.test/')).toBeNull()
     expect(pageMesuree(undefined)).toBeNull()
+  })
+})
+
+describe('pageInscription', () => {
+  it('retient la page de retour, sinon la page précédente, sans jeton ni paramètre', () => {
+    expect(pageInscription('/films/naza?x=1', '/agenda')).toBe('/films/naza')
+    expect(pageInscription('/', '/carte')).toBe('/carte')
+    expect(pageInscription('/on-y-va/AbC123xyz456', null)).toBe('/on-y-va')
+    expect(pageInscription('/', null)).toBe('origine_inconnue')
+    expect(pageInscription('/', 'https://ailleurs.test/')).toBe('origine_inconnue')
   })
 })
 

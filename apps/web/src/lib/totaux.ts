@@ -4,6 +4,7 @@
  */
 import { sql } from 'drizzle-orm'
 import { db, withStatementTimeout } from '@sortir/db'
+import { COMPTE } from '@/lib/mesure'
 
 export interface Mesure { jour: string; mesure: string; detail?: string; valeur: number }
 export interface LigneCompteur { jour: string; genre: string; cle: string; nombre: number }
@@ -15,15 +16,18 @@ export interface Etat {
   sorties_a_venir: number
   derniere_collecte: string | null
   compteur_allume: boolean
+  /** « 4 sur 90 (4 %) » : les membres inscrits depuis au moins 7 jours, et ceux qui sont revenus après ces 7 jours. */
+  retour_7j?: string
   alerte?: string
 }
 
-const ACTIVITES = ['inscriptions', 'membres_actifs', 'sorties_gardees', 'alertes_creees', 'lettre_inscriptions']
+const ACTIVITES = ['inscriptions', 'membres_actifs', 'membres_revenus', 'sorties_gardees', 'alertes_creees', 'lettre_inscriptions']
 const DETAILS: Record<string, string> = { page: 'pages', provenance: 'provenances', appareil: 'appareils', appli_version: 'appli_versions' }
 
 /** Avant ce jour, des robots déguisés en navigateurs comptaient comme des visiteurs : ces lignes restent en base, sans être données. */
 export const SITE_DEPUIS = '2026-12-29'
 const ROBOTS = 'Robots écartés (hors total)'
+const CONNEXION = '/login'
 
 export function jours(de: string, a: string): string[] {
   const liste: string[] = []
@@ -40,9 +44,14 @@ export function mesuresDesCompteurs(lignes: LigneCompteur[], debuts: { site: str
   const mesures: Mesure[] = []
   for (const l of lignes) {
     if (!l.genre.startsWith('appli_') && (!debuts.site || l.jour < debuts.site)) continue
+    if (l.genre === 'provenance' && l.cle.startsWith(COMPTE)) {
+      mesures.push({ jour: l.jour, mesure: 'comptes_depuis', detail: l.cle.slice(COMPTE.length), valeur: l.nombre })
+      continue
+    }
     const detail = l.genre === 'appareil' && l.cle === 'robot' ? ROBOTS : l.cle
     if (DETAILS[l.genre]) mesures.push({ jour: l.jour, mesure: DETAILS[l.genre], detail, valeur: l.nombre })
     const total = l.genre === 'page' ? 'pages_vues' : DETAILS[l.genre] ? null : l.genre
+    if (l.genre === 'page' && l.cle === CONNEXION) somme.set(`${l.jour}|connexions_ouvertes`, l.nombre)
     if (total) somme.set(`${l.jour}|${total}`, (somme.get(`${l.jour}|${total}`) ?? 0) + l.nombre)
   }
   const ajouter = (debut: string | null, noms: string[]) => {
@@ -50,7 +59,7 @@ export function mesuresDesCompteurs(lignes: LigneCompteur[], debuts: { site: str
     for (const jour of jours(debut > depuis ? debut : depuis, aujourdhui))
       for (const mesure of noms) mesures.push({ jour, mesure, valeur: somme.get(`${jour}|${mesure}`) ?? 0 })
   }
-  ajouter(debuts.site, ['visiteurs', 'pages_vues'])
+  ajouter(debuts.site, ['visiteurs', 'pages_vues', 'connexions_ouvertes'])
   ajouter(debuts.appli, ['appli_utilisateurs', 'appli_ouvertures'])
   return mesures
 }
@@ -61,6 +70,10 @@ export function mesuresDActivite(lignes: LigneActivite[], debut: string, depuis:
     ACTIVITES.map((mesure) => ({ jour, mesure, valeur: recues.get(`${jour}|${mesure}`) ?? 0 }))
   )
 }
+
+/** « 4 sur 90 (4 %) », ou rien tant qu'aucun membre n'a 7 jours. */
+export const retour = (revenus: number, anciens: number): string | undefined =>
+  anciens > 0 ? `${revenus} sur ${anciens} (${Math.round((revenus / anciens) * 100)} %)` : undefined
 
 /** Ce qui mérite d'être signalé, en clair ; rien quand tout va bien. */
 export function alerte(e: Omit<Etat, 'alerte'>, vuesHier: number | null, maintenant: number): string | undefined {
@@ -83,12 +96,12 @@ export async function lireTotaux(depuis: string, maintenant = new Date()): Promi
         (select to_char(min(created_at) at time zone 'Europe/Paris', 'YYYY-MM-DD') from users) as comptes`)) as unknown as Array<{
       aujourdhui: string; site: string | null; appli: string | null; comptes: string | null
     }>
-    // 40 pages par jour, le reste regroupé : le total des pages vues reste exact.
+    // 40 pages par jour et la page de connexion, le reste regroupé : le total des pages vues reste exact.
     const compteurs = (await tx.execute(sql`
       with rangs as (
         select jour, genre, cle, nombre, row_number() over (partition by jour, genre order by nombre desc, cle) as rang
         from mesure_compteurs where jour >= ${depuis}::date)
-      select to_char(jour, 'YYYY-MM-DD') as jour, genre, case when genre = 'page' and rang > 40 then 'autres_pages' else cle end as cle,
+      select to_char(jour, 'YYYY-MM-DD') as jour, genre, case when genre = 'page' and rang > 40 and cle <> ${CONNEXION} then 'autres_pages' else cle end as cle,
         sum(nombre)::int as nombre
       from rangs group by 1, 2, 3`)) as unknown as LigneCompteur[]
     const activite = (await tx.execute(sql`
@@ -101,18 +114,27 @@ export async function lireTotaux(depuis: string, maintenant = new Date()): Promi
         union all select 'lettre_inscriptions', confirmed_at, id from newsletter_subscribers, borne where confirmed and confirmed_at >= de),
       dates as (select mesure, qui, to_char(quand at time zone 'Europe/Paris', 'YYYY-MM-DD') as jour from faits)
       select jour, mesure, count(*)::int as valeur from dates where mesure <> 'consultations' group by 1, 2
-      union all select jour, 'membres_actifs', count(distinct qui)::int from dates where mesure <> 'lettre_inscriptions' group by 1`)) as unknown as LigneActivite[]
-    const [e] = (await tx.execute(sql`
+      union all select jour, 'membres_actifs', count(distinct qui)::int from dates where mesure <> 'lettre_inscriptions' group by 1
+      union all select to_char(f.quand at time zone 'Europe/Paris', 'YYYY-MM-DD'), 'membres_revenus', count(distinct f.qui)::int
+        from faits f join users u on u.id = f.qui
+        where f.mesure in ('sorties_gardees', 'alertes_creees', 'consultations') and f.quand >= u.created_at + interval '7 days' group by 1`)) as unknown as LigneActivite[]
+    const [{ anciens, revenus, ...compte }] = (await tx.execute(sql`
       select (select count(*)::int from users) as comptes_total,
         (select count(distinct qui)::int from (
           select user_id as qui from user_saves where created_at >= now() - interval '30 days'
           union all select user_id from user_follows where created_at >= now() - interval '30 days'
           union all select user_id from user_views where viewed_at >= now() - interval '30 days'
           union all select id from users where created_at >= now() - interval '30 days') a) as actifs_30j,
+        (select count(*)::int from users where created_at < now() - interval '7 days') as anciens,
+        (select count(*)::int from users u where
+          exists (select 1 from user_views a where a.user_id = u.id and a.viewed_at >= u.created_at + interval '7 days')
+          or exists (select 1 from user_saves a where a.user_id = u.id and a.created_at >= u.created_at + interval '7 days')
+          or exists (select 1 from user_follows a where a.user_id = u.id and a.created_at >= u.created_at + interval '7 days')) as revenus,
         (select count(*)::int from newsletter_subscribers where confirmed and not unsubscribed) as lettre_abonnes,
         (select count(*)::int from events where status = 'active' and start_date >= now()) as sorties_a_venir,
         (select to_char(max(finished_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') from ingestion_logs where status in ('success', 'partial')) as derniere_collecte,
-        coalesce((select enabled from app_flags where key = 'mesure_visites'), false) as compteur_allume`)) as unknown as Array<Omit<Etat, 'alerte'>>
+        coalesce((select enabled from app_flags where key = 'mesure_visites'), false) as compteur_allume`)) as unknown as Array<Omit<Etat, 'alerte' | 'retour_7j'> & { anciens: number; revenus: number }>
+    const e = { ...compte, retour_7j: retour(revenus, anciens) }
     const { aujourdhui, site, appli, comptes } = repere
     const mesures = [
       ...mesuresDesCompteurs(compteurs, { site, appli }, depuis, aujourdhui),

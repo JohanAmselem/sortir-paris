@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { eq, sql } from 'drizzle-orm'
 import { db, events, userViews } from '@sortir/db'
-import { ROBOT_UA } from '@/lib/mesure'
+import { ROBOT_UA, robotDeguise } from '@/lib/mesure'
 import { clientIp, rateLimit } from '@/lib/rate-limit'
 import { errors, getSessionUser, idSchema, parseBody } from '@/lib/member/api'
 
@@ -13,7 +13,7 @@ const bodySchema = z.object({ eventId: idSchema })
 // POST /api/views — count a view (no bots, once per IP + event per hour).
 export async function POST(request: NextRequest) {
   const ua = request.headers.get('user-agent') ?? ''
-  if (!ua || ROBOT_UA.test(ua)) return NextResponse.json({ ok: true, counted: false })
+  if (!ua || ROBOT_UA.test(ua) || robotDeguise(ua)) return NextResponse.json({ ok: true, counted: false })
 
   const ip = clientIp(request.headers)
   // Global burst protection per IP, then per-event dedupe.

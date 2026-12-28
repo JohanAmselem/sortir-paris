@@ -5,6 +5,12 @@ import { usePathname } from 'next/navigation'
 
 /** Dernière page comptée depuis l'arrivée sur le site ; oubliée à la fermeture de l'onglet. */
 let derniere: string | null = null
+let precedente: string | null = null
+
+const refusee = () => (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true
+
+/** La page lue avant celle-ci, pour savoir d'où part une inscription ; rien si le visiteur refuse la mesure. */
+export const pagePrecedente = () => (refusee() ? null : precedente)
 
 /**
  * Compte la page vue (lib/mesure.ts) : l'adresse de la page, le site d'où l'on vient, la campagne. Ni cookie
@@ -15,9 +21,9 @@ export function PageCounter() {
   useEffect(() => {
     if (page === derniere) return
     const arrivee = derniere === null
+    precedente = derniere
     derniere = page
-    const gpc = (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl
-    if (gpc === true || typeof navigator.sendBeacon !== 'function') return
+    if (refusee() || typeof navigator.sendBeacon !== 'function') return
     let referent: string | null = null
     try {
       if (arrivee && document.referrer) referent = new URL(document.referrer).hostname

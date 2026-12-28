@@ -2,11 +2,16 @@
 
 import { useMemo, useState } from 'react'
 import { ArrowRight, Loader2, Mail } from 'lucide-react'
+import { pagePrecedente } from '@/components/layout/page-counter'
 import { createClient } from '@/lib/supabase/client'
 
 function callbackUrl(next: string) {
   const url = new URL('/api/auth/callback', window.location.origin)
   if (next && next !== '/') url.searchParams.set('next', next)
+  else {
+    const depuis = pagePrecedente()
+    if (depuis) url.searchParams.set('depuis', depuis)
+  }
   return url.toString()
 }
 

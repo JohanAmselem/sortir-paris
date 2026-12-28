@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { ensureUserRow } from '@/lib/member/api'
 import { safeNext } from '@/lib/member/safe-next'
+import { pageInscription } from '@/lib/mesure'
 import { applyActivatedCookies, consumePendingFollow } from '@/lib/follow-server'
 import { PENDING_FOLLOW_COOKIE } from '@/lib/pending-follow'
 
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
     } = await supabase.auth.getUser()
     if (!user) return to(`/login?error=auth&next=${encodeURIComponent(next)}`)
 
-    await ensureUserRow(user)
+    await ensureUserRow(user, pageInscription(next, searchParams.get('depuis')))
     // « Alertes concerts »: the follow asked for before logging in (Google and magic link both land here).
     const pending = request.cookies.get(PENDING_FOLLOW_COOKIE)?.value
     const activated = pending ? await consumePendingFollow(user, pending) : null

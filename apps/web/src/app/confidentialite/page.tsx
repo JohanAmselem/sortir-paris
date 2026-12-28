@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/confidentialite' },
 }
 
-const LAST_UPDATE = '28 décembre 2026'
+const LAST_UPDATE = '29 décembre 2026'
 
 const A = ({ href, children }: { href: string; children: React.ReactNode }) => (
   <a href={href} className="font-semibold text-accent underline underline-offset-2" rel="noopener noreferrer">
@@ -59,7 +59,7 @@ const DATA = [
   { what: 'Journaux techniques', detail: 'Adresse IP, pages demandées, erreurs : nécessaires au fonctionnement et à la sécurité du site.' },
   {
     what: 'Mesure d’audience',
-    detail: 'Sur le site et dans l’appli, des compteurs par jour tenus par nos soins, sans cookie ni stockage sur ton appareil : pages vues, site d’où l’on vient, type d’appareil, version de l’appli. Pour ne compter un visiteur qu’une fois par jour, ton adresse IP et le type de ton navigateur deviennent une empreinte mêlée à une clé tirée au hasard ; clé et empreinte sont supprimées dès le lendemain et ne servent à rien d’autre. Le signal « Global Privacy Control » de ton navigateur arrête ce comptage sur le site.',
+    detail: 'Sur le site et dans l’appli, des compteurs par jour tenus par nos soins, sans cookie ni stockage sur ton appareil : pages vues, site d’où l’on vient, type d’appareil, version de l’appli, page d’où part une inscription (sans lien avec le compte créé). Pour ne compter un visiteur qu’une fois par jour, ton adresse IP et le type de ton navigateur deviennent une empreinte mêlée à une clé tirée au hasard ; clé et empreinte sont supprimées dès le lendemain et ne servent à rien d’autre. Le signal « Global Privacy Control » de ton navigateur arrête ce comptage sur le site.',
   },
 ]
 

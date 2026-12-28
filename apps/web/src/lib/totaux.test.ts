@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@sortir/db', () => ({ db: {}, withStatementTimeout: vi.fn() }))
-import { alerte, jours, mesuresDActivite, mesuresDesCompteurs } from './totaux'
+import { alerte, jours, mesuresDActivite, mesuresDesCompteurs, retour } from './totaux'
 
 const valeur = (m: Array<{ jour: string; mesure: string; detail?: string; valeur: number }>, jour: string, mesure: string, detail?: string) =>
   m.find((x) => x.jour === jour && x.mesure === mesure && x.detail === detail)?.valeur
@@ -47,11 +47,32 @@ describe('totaux par jour', () => {
     // Avant la première visite triée, le site ne donne rien plutôt qu'un faux nombre.
     expect(mesuresDesCompteurs(lignes.slice(0, 3), { site: null, appli: null }, '2026-12-21', '2026-12-28')).toEqual([])
   })
+  it('donne les ouvertures de la connexion et les pages d’où partent les inscriptions', () => {
+    const m = mesuresDesCompteurs(
+      [
+        { jour: '2026-12-29', genre: 'page', cle: '/', nombre: 8 },
+        { jour: '2026-12-29', genre: 'page', cle: '/login', nombre: 3 },
+        { jour: '2026-12-29', genre: 'provenance', cle: 'compte:/films/naza', nombre: 2 },
+        { jour: '2026-12-29', genre: 'provenance', cle: 'google', nombre: 5 },
+      ],
+      { site: '2026-12-29', appli: null }, '2026-12-29', '2026-12-30'
+    )
+    expect(valeur(m, '2026-12-29', 'connexions_ouvertes')).toBe(3)
+    expect(valeur(m, '2026-12-29', 'pages_vues')).toBe(11)
+    expect(valeur(m, '2026-12-29', 'comptes_depuis', '/films/naza')).toBe(2)
+    // Une inscription n'est pas une visite : les provenances n'en gardent pas trace.
+    expect(m.filter((x) => x.mesure === 'provenances').map((x) => x.detail)).toEqual(['google'])
+    expect(valeur(m, '2026-12-30', 'connexions_ouvertes')).toBe(0)
+  })
+  it('dit le retour des membres en clair, et se tait sans membre assez ancien', () => {
+    expect(retour(4, 90)).toBe('4 sur 90 (4 %)')
+    expect(retour(0, 0)).toBeUndefined()
+  })
   it('l’activité commence au premier compte, jamais avant la date demandée', () => {
     const m = mesuresDActivite([{ jour: '2026-12-28', mesure: 'inscriptions', valeur: 4 }], '2026-10-01', '2026-12-27', '2026-12-28')
     expect(valeur(m, '2026-12-28', 'inscriptions')).toBe(4)
     expect(valeur(m, '2026-12-27', 'inscriptions')).toBe(0)
-    expect(m).toHaveLength(10)
+    expect(m).toHaveLength(12)
   })
   it('signale une collecte arrêtée et un compteur muet, et se tait quand tout va bien', () => {
     const t = Date.parse('2026-12-28T06:00:00Z')

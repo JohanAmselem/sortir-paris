@@ -11,6 +11,7 @@ import { z } from 'zod'
 import type { User } from '@supabase/supabase-js'
 import { db, users } from '@sortir/db'
 import { createClient } from '@/lib/supabase/server'
+import { compterInscription } from '@/lib/mesure-server'
 import { clientIp, rateLimit } from '@/lib/rate-limit'
 
 /** Any 8-4-4-4-12 hex id (Postgres uuid accepts all of them, not only RFC v4). */
@@ -51,12 +52,15 @@ export async function getSessionUser(): Promise<User | null> {
   }
 }
 
-/** Make sure the public.users row exists (FK target of saves, swipes…). */
-export async function ensureUserRow(user: User): Promise<void> {
+/**
+ * Make sure the public.users row exists (FK target of saves, swipes…).
+ * `depuis` : la page d'où part l'inscription. Sans elle, le compte naît hors du site, donc dans l'appli.
+ */
+export async function ensureUserRow(user: User, depuis = 'appli'): Promise<void> {
   if (!user.email) return
   const meta = (user.user_metadata ?? {}) as Record<string, unknown>
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : null)
-  await db
+  const [cree] = await db
     .insert(users)
     .values({
       id: user.id,
@@ -66,6 +70,8 @@ export async function ensureUserRow(user: User): Promise<void> {
       onboarded: false,
     })
     .onConflictDoNothing()
+    .returning({ id: users.id })
+  if (cree) await compterInscription(depuis)
 }
 
 /** Rate-limit by IP (+ optional user) for a route. Returns a 429 response or null. */

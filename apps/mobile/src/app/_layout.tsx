@@ -14,6 +14,7 @@ import { AuthProvider, useSession } from '@/lib/auth'
 import { loadLocalState } from '@/lib/local-store'
 import { flushPendingUnregister, openNotification, refreshPushToken, setupAndroidChannels } from '@/lib/push'
 import { trackScreen } from '@/lib/analytics'
+import { suivreOuvertures } from '@/lib/ouverture'
 import { colors, fonts } from '@/theme'
 
 SplashScreen.preventAutoHideAsync().catch(() => {})
@@ -21,6 +22,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {})
 // Données rafraîchies au retour au premier plan, pas en arrière-plan.
 AppState.addEventListener('change', (s) => focusManager.setFocused(s === 'active'))
 onlineManager.setOnline(true)
+suivreOuvertures()
 
 /** Notifications touchées (même appli fermée) et jeton tenu à jour. */
 function PushBridge() {

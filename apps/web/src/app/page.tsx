@@ -2,11 +2,14 @@ import Link from 'next/link'
 import { BellRing, ChevronRight } from 'lucide-react'
 import { ForYou } from '@/components/home/for-you'
 import { getDeadlines } from '@/lib/deadlines'
+import { DayGuard } from '@/components/home/day-guard'
 import { HomeTop } from '@/components/home/home-top'
 import { VerifiedTonight } from '@/components/home/verified-tonight'
 import { DataUnavailable, EventList, EventRail, SectionHeader } from '@/components/events/blocks'
 import { EventImage } from '@/components/ui/event-image'
 import { bookEarly, getHomeV2 } from '@/lib/home-v2'
+import { DAY_ATTRIBUTE } from '@/lib/home-day'
+import { homeDay } from '@/lib/home-freshness'
 import { agendaHref } from '@/lib/agenda-view'
 import { verifiedTonight } from '@/lib/verified-tonight-server'
 import { getWindow, isDeepNight, parisParts } from '@/lib/paris-time'
@@ -87,6 +90,7 @@ export default async function HomePage() {
   // Un seul bloc pour ce qui se réserve à l'avance (ACC-004) : les billetteries qui ouvrent et les grosses dates.
   const early = bookEarly(deadlines.toBook.map((d) => d.event), home.bigDates)
   const now = home.generatedAt ? new Date(home.generatedAt) : new Date()
+  const day = homeDay(new Date())
   const verified = await verifiedTonight().catch(() => [])
 
   const jsonLd = {
@@ -103,10 +107,11 @@ export default async function HomePage() {
   }
 
   return (
-    <div className="pb-6">
+    <div className="pb-6" {...{ [DAY_ATTRIBUTE]: day }}>
+      <DayGuard day={day} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
 
-      <HomeTop initial={{ when: home.when, picks: home.picks, count: home.count, ongoing: home.ongoing, picksTitle: home.picksTitle }} dateLines={dateLines(now)} nowIso={now.toISOString()} failed={failed} />
+      <HomeTop key={day} initial={{ when: home.when, picks: home.picks, count: home.count, ongoing: home.ongoing, picksTitle: home.picksTitle }} dateLines={dateLines(now)} nowIso={now.toISOString()} failed={failed} />
       {failed && <DataUnavailable className="mx-4 mt-6" />}
       <VerifiedTonight list={verified} now={now} />
 

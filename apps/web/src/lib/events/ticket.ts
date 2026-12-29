@@ -56,6 +56,8 @@ export function sourceSeen(lastSeenAt: string | null, now: Date): string | null 
 export function soldOutSeen(ticket: TicketInfo, venueName: string | null | undefined, now: Date): string | null {
   if (!ticket.seenAt) return null
   const at = new Date(ticket.seenAt)
+  // « Complet » vérifié à la main depuis la page de contrôle (CAT-009).
+  if (ticket.source === 'hand') return `Vérifié par nous le ${premier(formatLongDay(at, now)).replace(/^\S+ /, '')} à ${formatHour(at)}`
   const by = ticket.source?.startsWith('venue_') ? (venueName ? `le site ${ofVenue(venueName)}` : 'le site du lieu') : ticket.source ? sourceLabel(ticket.source) : 'la billetterie'
   return `Vu le ${premier(formatLongDay(at, now)).replace(/^\S+ /, '')} à ${formatHour(at)} sur ${by}`
 }

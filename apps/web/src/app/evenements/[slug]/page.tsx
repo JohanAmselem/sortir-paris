@@ -73,12 +73,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const now = new Date()
   const past = effectiveEnd(e) < now && !upcomingSessions(e, now).length
   const title = `${e.title}${e.venue ? ` · ${e.venue.name}` : ''}`
+  const shared = e.shortTitle ? `${e.shortTitle}${e.venue ? ` · ${e.venue.name}` : ''}` : title
   return {
     title,
     description: description(e),
     alternates: { canonical: `/evenements/${e.canonicalSlug ?? e.slug}` },
     robots: past || e.status === 'expired' || e.status === 'cancelled' ? { index: false, follow: true } : undefined,
-    openGraph: { title, description: description(e), type: 'website', url: `/evenements/${e.slug}` },
+    openGraph: { title: shared, description: description(e), type: 'website', url: `/evenements/${e.slug}` },
   }
 }
 
@@ -214,7 +215,9 @@ export default async function EventPage({ params }: Props) {
     safeGetEventArtists(event.id),
   ])
   // « Proposer à des amis » : seulement ce qui s'affiche, pas toute la fiche.
-  const proposed = { id: event.id, title: event.title, startDate: event.startDate, endDate: event.endDate, timeKnown: event.timeKnown, priceMin: event.priceMin, priceMax: event.priceMax, priceStatus: event.priceStatus, isFree: event.isFree, priceFrom: event.priceFrom, priceGroup: event.priceGroup, venue: event.venue && { name: event.venue.name } }
+  // Listes et partage : le titre court. L'en-tête de la fiche garde le titre d'origine.
+  const shown = event.shortTitle ?? event.title
+  const proposed = { id: event.id, title: shown, startDate: event.startDate, endDate: event.endDate, timeKnown: event.timeKnown, priceMin: event.priceMin, priceMax: event.priceMax, priceStatus: event.priceStatus, isFree: event.isFree, priceFrom: event.priceFrom, priceGroup: event.priceGroup, venue: event.venue && { name: event.venue.name } }
   // Une sortie passée mène d'abord à la prochaine date du même artiste (FIC-009).
   const comeback = past && !cancelled ? await safeGetComeback(event, eventArtists, now) : null
   // Suivre : les artistes liés à la sortie, sinon le titre.
@@ -274,7 +277,7 @@ export default async function EventPage({ params }: Props) {
             />
             <div className="absolute inset-0 bg-linear-to-b from-surface-dark/40 via-transparent via-30% to-paper md:hidden" aria-hidden />
             <div className="absolute right-3 top-3 flex gap-2">
-              <ShareButton title={event.title} text={eventShareText(event)} className="border-0 bg-surface-dark/55 backdrop-blur-md hover:bg-surface-dark/75" />
+              <ShareButton title={shown} text={eventShareText({ ...event, title: shown })} className="border-0 bg-surface-dark/55 backdrop-blur-md hover:bg-surface-dark/75" />
             </div>
             {soldOut ? (
               <span className="t-micro absolute left-3 top-4 rounded-md bg-ink px-2 py-1 text-paper">Complet</span>

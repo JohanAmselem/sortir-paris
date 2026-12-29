@@ -7,7 +7,7 @@ import { comebackView, soleArtist, type Comeback } from '@/lib/events/comeback'
 import { unstable_cache } from 'next/cache'
 import { and, asc, eq, gte, inArray, isNull, sql } from 'drizzle-orm'
 import { alertSettings, db, eventArtists, events, userFollows, venues, withStatementTimeout } from '@sortir/db'
-import { STATEMENT_TIMEOUT_MS, withTimeout } from '@/lib/events/query'
+import { STATEMENT_TIMEOUT_MS, listTitleSql, withTimeout } from '@/lib/events/query'
 import { DEFAULT_ALERT_SETTINGS, type AlertSettingsValue } from '@/lib/alerts'
 import { ARTIST_KEY_MAX, artistDisplayName, artistKey, isValidArtistKey } from '@/lib/artists'
 import { MAX_FOLLOWS } from '@/lib/follows'
@@ -118,7 +118,7 @@ export async function getArtistDates(keys: string[]): Promise<Map<string, Artist
       .select({
         key: eventArtists.artistKey,
         slug: events.slug,
-        title: events.title,
+        title: listTitleSql,
         startDate: events.startDate,
         timeKnown: events.timeKnown,
         venueName: venues.name,
@@ -157,7 +157,7 @@ async function loadUpcomingArtistDates(key: string): Promise<ArtistDate[]> {
       .select({
         key: eventArtists.artistKey,
         slug: events.slug,
-        title: events.title,
+        title: listTitleSql,
         startDate: events.startDate,
         timeKnown: events.timeKnown,
         venueName: venues.name,

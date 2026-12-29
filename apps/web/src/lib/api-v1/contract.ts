@@ -77,6 +77,8 @@ export interface EventDetailV1 {
   id: string
   slug: string
   title: string
+  /** Titre des listes et du partage, quand il diffère du titre d’origine. */
+  shortTitle?: string
   description: string | null
   shortDesc: string | null
   imageUrl: string | null

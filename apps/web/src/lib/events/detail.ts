@@ -13,6 +13,8 @@ export interface EventDetail {
   id: string
   slug: string
   title: string
+  /** Titre des listes et du partage, quand il diffère du titre d'origine (CAT-007). */
+  shortTitle: string | null
   description: string | null
   shortDesc: string | null
   imageUrl: string | null
@@ -85,6 +87,7 @@ async function load(slug: string): Promise<EventDetail | null> {
     id: e.id,
     slug: e.slug,
     title: e.title,
+    shortTitle: e.shortTitle,
     description: plainText(e.description),
     shortDesc: plainText(e.shortDesc),
     imageUrl: e.imageUrl,
@@ -131,7 +134,7 @@ async function load(slug: string): Promise<EventDetail | null> {
   }
 }
 
-const cached = unstable_cache(load, ['event-detail-v4'], { revalidate: 1800, tags: ['events'] })
+const cached = unstable_cache(load, ['event-detail-v5'], { revalidate: 1800, tags: ['events'] })
 
 /**
  * Exhibitions published as one row per opening day (9h–19h): the end of the run

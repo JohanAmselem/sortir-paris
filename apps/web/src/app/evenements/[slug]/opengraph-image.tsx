@@ -17,7 +17,7 @@ export default async function OGImage({ params }: { params: Promise<{ slug: stri
   const { slug } = await params
   const e = await getEventBySlug(slug).catch(() => null)
 
-  const title = e?.title ?? 'Que faire à Paris ce soir ?'
+  const title = e?.shortTitle ?? e?.title ?? 'Que faire à Paris ce soir ?'
   // L'image reste des semaines dans une conversation : la date en entier, jamais « Ce soir ».
   const when = e ? lastingWhen(e) : ''
   const where = e?.venue ? `${e.venue.name}${e.venue.arrondissement ? ` · ${e.venue.arrondissement}` : ''}` : ''

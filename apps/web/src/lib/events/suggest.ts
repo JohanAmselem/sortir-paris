@@ -4,7 +4,7 @@ import { events, venues, categories, withStatementTimeout } from '@sortir/db'
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { CATEGORIES } from './taxonomy'
 import { filmSlug, foldText } from './fold'
-import { STATEMENT_TIMEOUT_MS, bucketNow, liveCondition, textMatch, ts, withTimeout } from './query'
+import { STATEMENT_TIMEOUT_MS, bucketNow, listTitleSql, liveCondition, textMatch, ts, withTimeout } from './query'
 
 export interface Suggestions {
   venues: Array<{ name: string; slug: string; area: string | null }>
@@ -46,7 +46,7 @@ async function load(q: string): Promise<Suggestions> {
 
     // Event titles: same indexed text match as the listings, soonest first.
     const eventRows = await tx
-      .select({ title: events.title, slug: events.slug, venue: venues.name, category: categories.slug })
+      .select({ title: listTitleSql, slug: events.slug, venue: venues.name, category: categories.slug })
       .from(events)
       .leftJoin(venues, eq(events.venueId, venues.id))
       .leftJoin(categories, eq(events.categoryId, categories.id))

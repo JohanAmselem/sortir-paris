@@ -124,7 +124,7 @@ export default function EventScreen() {
         ? {
             id: ev.id,
             slug: ev.slug,
-            title: ev.title,
+            title: ev.shortTitle ?? ev.title,
             shortDesc: ev.shortDesc,
             imageUrl: ev.imageUrl,
             startDate: ev.startDate,
@@ -351,7 +351,7 @@ export default function EventScreen() {
               <CalendarPlus size={19} color={colors.white} />
             </IconButton>
           ) : null}
-          <IconButton label="Partager" onImage onPress={() => void shareLink(eventShareText(ev), ev.webUrl)}>
+          <IconButton label="Partager" onImage onPress={() => void shareLink(eventShareText({ ...ev, title: ev.shortTitle ?? ev.title }), ev.webUrl)}>
             <Share2 size={19} color={colors.white} />
           </IconButton>
         </View>

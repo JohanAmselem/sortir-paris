@@ -19,6 +19,8 @@ export const events = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     title: text('title').notNull(),
+    // Shown in lists and shared texts when set (sql/0020); the page keeps the original title.
+    shortTitle: text('short_title'),
     slug: text('slug').unique().notNull(),
     description: text('description'),
     shortDesc: text('short_desc'),
@@ -75,6 +77,10 @@ export const events = pgTable(
     priceGroup: boolean('price_group').default(false).notNull(),
     priceCondition: text('price_condition', { enum: ['consommation', 'adhesion', 'chapeau'] }),
     entryMode: text('entry_mode', { enum: ['open', 'registration'] }),
+
+    // Previous lowest price and when it changed, for the internal review page (sql/0020).
+    priceBefore: integer('price_before'),
+    priceChangedAt: timestamp('price_changed_at', { withTimezone: true }),
 
     // Denormalized counters
     saveCount: integer('save_count').default(0).notNull(),

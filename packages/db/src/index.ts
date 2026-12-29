@@ -20,6 +20,7 @@ import * as alertsSchema from './schema/alerts'
 import * as instagramSchema from './schema/instagram'
 import * as letterSchema from './schema/letter'
 import * as planningSchema from './schema/planning'
+import * as catalogSchema from './schema/catalog'
 
 // Schema exports
 export * from './schema/users'
@@ -38,6 +39,7 @@ export * from './schema/alerts'
 export * from './schema/instagram'
 export * from './schema/letter'
 export * from './schema/planning'
+export * from './schema/catalog'
 
 // DB client with full schema for query builder
 const connectionString = process.env.DATABASE_URL!
@@ -59,6 +61,7 @@ const schema = {
   ...instagramSchema,
   ...letterSchema,
   ...planningSchema,
+  ...catalogSchema,
 }
 
 // Pool sizing: Vercel Fluid compute shares one instance between concurrent

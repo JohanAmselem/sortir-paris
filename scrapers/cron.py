@@ -225,6 +225,8 @@ def run_post() -> list:
         reject_collapsed_series,
         show_tickets,
     )
+    from pipelines.pairs import propose_pairs
+    from pipelines.short_titles import show_short_titles
     from pipelines.venue_links import link_venues
     from utils.geocode import geocode_missing_venues
 
@@ -237,6 +239,8 @@ def run_post() -> list:
         ("series", lambda: reject_collapsed_series(conn)),
         ("dedup", lambda: run_dedup(conn)),
         ("facts", lambda: show_facts(conn)),  # after dedup too: sessions, price terms, nature
+        ("pairs", lambda: propose_pairs(conn)),  # what dedup did not merge: proposed on /admin/controle
+        ("titles", lambda: show_short_titles(conn)),
         ("tickets", lambda: show_tickets(conn)),  # after dedup: compares the duplicates of a card
         # after dedup (a fresh duplicate keeps its canonical visible), before expire
         ("stale", lambda: mask_stale_events(conn)),

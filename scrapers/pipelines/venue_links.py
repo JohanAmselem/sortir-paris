@@ -61,7 +61,7 @@ def incompatible(a: dict, b: dict) -> bool:
     """Explicit evidence that two venues are different places: conflicting postcodes,
     far apart, or the same spot with names that do not match (Sunset and Sunside, two
     clubs at one address)."""
-    if zips_conflict(a, b) or distinct_places(a, b):
+    if zips_conflict(a, b) or distinct_places(a, b) or str(b.get("id")) in (a.get("apart") or ()):
         return True
     d = _dist(a, b)
     if d is not None and d >= FAR_METERS:
@@ -70,6 +70,8 @@ def incompatible(a: dict, b: dict) -> bool:
 
 
 def same_place(a: dict, b: dict) -> bool:
+    if str(b.get("id")) in (a.get("apart") or ()):  # deux lieux, dit à la main (catalog_pairs, CAT-005)
+        return False
     if zips_conflict(a, b) or distinct_places(a, b):
         return False
     d = _dist(a, b)
@@ -179,7 +181,9 @@ def plan_links(venues: Iterable[dict]) -> Dict[str, str]:
 
 VENUES_SQL = """
 SELECT v.id, v.name, v.address, v.zip_code, v.lat, v.lng, v.canonical_venue_id, v.created_at,
-       coalesce(n.cnt, 0) AS n_events
+       coalesce(n.cnt, 0) AS n_events,
+       (SELECT array_agg((CASE WHEN p.a = v.id THEN p.b ELSE p.a END)::text) FROM catalog_pairs p
+        WHERE p.kind = 'venue' AND p.decision = 'two' AND v.id IN (p.a, p.b)) AS apart
 FROM venues v
 LEFT JOIN (SELECT venue_id, count(*) AS cnt FROM events GROUP BY venue_id) n ON n.venue_id = v.id
 """

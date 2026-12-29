@@ -83,7 +83,7 @@ describe('film grouping', () => {
 
   it('counts each film once in the total', async () => {
     // 6 rows for limit 5 → hasMore → the count query runs.
-    nextRows.push(Array.from({ length: 6 }, (_, i) => Array(29).fill(null).map((v, j) => (j === 0 ? `id${i}` : j === 5 ? new Date() : v))))
+    nextRows.push(Array.from({ length: 6 }, (_, i) => Array(30).fill(null).map((v, j) => (j === 0 ? `id${i}` : j === 6 ? new Date() : v))))
     nextRows.push([[42]])
     const page = await queryEvents({ when: 'week', limit: 5, q: 'grouping-b' })
     expect(logged[1]).toContain("count(distinct trim(both '-' from regexp_replace(")

@@ -3,7 +3,7 @@ import { clientIp, rateLimit } from '@/lib/rate-limit'
 import { unstable_cache } from 'next/cache'
 import { events, venues, categories, withStatementTimeout } from '@sortir/db'
 import { and, eq, sql } from 'drizzle-orm'
-import { STATEMENT_TIMEOUT_MS, bucketNow, buildConditions, withTimeout } from '@/lib/events/query'
+import { STATEMENT_TIMEOUT_MS, bucketNow, buildConditions, listTitleSql, withTimeout } from '@/lib/events/query'
 
 // One aggregate over the whole window (~7 s cold): cached 5 min + CDN, refreshed in
 // the background, so it gets more time than listings — a refresh that always hit the
@@ -30,7 +30,7 @@ const load = unstable_cache(
         n: sql<number>`count(*)`,
         free: sql<number>`count(*) filter (where ${events.priceStatus} = 'free')`,
         cat: sql<string>`mode() within group (order by ${categories.slug})`,
-        top: sql<string>`(array_agg(${events.title} order by ${events.qualityScore} desc, ${events.startDate}))[1]`,
+        top: sql<string>`(array_agg(${listTitleSql} order by ${events.qualityScore} desc, ${events.startDate}))[1]`,
       })
       .from(events)
       .innerJoin(venues, eq(events.venueId, venues.id))

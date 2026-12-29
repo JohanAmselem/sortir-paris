@@ -129,6 +129,9 @@ function distanceSql(lat: number, lng: number): SQL {
   return sql`(111.32 * sqrt(power(${venues.lat} - ${lat}, 2) + power((${venues.lng} - ${lng}) * cos(radians(${lat})), 2)))`
 }
 
+/** Titre affiché dans une liste (CAT-007). */
+export const listTitleSql = sql<string>`coalesce(${events.shortTitle}, ${events.title})`
+
 /**
  * Film key of a séance (same as filmSlug() in ./fold): one card per film.
  * Only evaluated on cinema rows.
@@ -216,6 +219,7 @@ const cardColumns = {
   id: events.id,
   slug: events.slug,
   title: events.title,
+  shortTitle: events.shortTitle,
   shortDesc: events.shortDesc,
   imageUrl: events.imageUrl,
   startDate: events.startDate,
@@ -246,7 +250,7 @@ const cardColumns = {
   venueLng: venues.lng,
 }
 
-type PriceTerms = 'priceFrom' | 'priceGroup' | 'priceCondition' | 'daysKnown' | 'sessionMinutes'
+type PriceTerms = 'shortTitle' | 'priceFrom' | 'priceGroup' | 'priceCondition' | 'daysKnown' | 'sessionMinutes'
 type CardRow = {
   [K in Exclude<keyof typeof cardColumns, PriceTerms>]: unknown
 } & { [K in PriceTerms]?: unknown } & { distanceKm?: unknown; filmN?: unknown; filmM?: unknown; filmTimes?: unknown; filmImage?: unknown; isNew?: unknown }
@@ -256,7 +260,8 @@ export function toCard(r: CardRow): CardEvent {
   return {
     id: String(r.id),
     slug: String(r.slug),
-    title: String(r.title),
+    // Listes et partage : le titre court s'il existe. La fiche garde le titre d'origine (CAT-007).
+    title: String(r.shortTitle ?? r.title),
     shortDesc: plainText((r.shortDesc as string) ?? null),
     imageUrl: hdImageUrl((r.imageUrl as string) ?? (r.filmImage as string) ?? null),
     startDate: iso(r.startDate)!,
@@ -587,7 +592,7 @@ export function withTimeout<T>(promise: Promise<T>, ms = 8000, label = 'query'):
 // Keyed by the query only: entries are refreshed in the background every 5 min and
 // the previous result keeps being served while (or if) the refresh fails.
 // 15 min: the catalogue changes twice a day (scrapes); each refresh is a database query.
-const cachedQuery = unstable_cache(runQuery, ['events-query-v12'], { revalidate: 900, tags: ['events'] })
+const cachedQuery = unstable_cache(runQuery, ['events-query-v13'], { revalidate: 900, tags: ['events'] })
 
 /** Cached, time-bucketed event query. Geolocated queries are rounded to ~100 m for cache hits. */
 export function queryEvents(query: EventQuery): Promise<EventPage> {

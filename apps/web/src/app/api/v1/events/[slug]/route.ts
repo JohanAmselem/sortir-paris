@@ -115,6 +115,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       id: event.id,
       slug: event.slug,
       title: event.title,
+      ...(event.shortTitle ? { shortTitle: event.shortTitle } : {}),
       description: event.description,
       shortDesc: event.shortDesc,
       imageUrl: event.imageUrl,

@@ -24,6 +24,7 @@ export const cardColumns = {
   id: events.id,
   slug: events.slug,
   title: events.title,
+  shortTitle: events.shortTitle,
   shortDesc: events.shortDesc,
   imageUrl: events.imageUrl,
   startDate: events.startDate,

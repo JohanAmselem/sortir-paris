@@ -24,15 +24,22 @@ const key = (s: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
 
-/** « chatelet », « Châtelet » → la station ; sinon la seule dont le nom commence ainsi. */
-export function findStation(text: string): Station | null {
+/** La station qui porte exactement ce nom (« chatelet », « Châtelet »). */
+export function exactStation(text: string): Station | null {
   const k = key(text)
   if (!k) return null
   const exact = BY_SLUG.get(k)
   if (exact) return exact
   // « L'Onde », « Créteil-L'Échat » : la liste officielle colle parfois les mots.
   const glued = k.replaceAll('-', '')
-  const same = STATIONS.find((x) => x.slug.replaceAll('-', '') === glued)
+  return STATIONS.find((x) => x.slug.replaceAll('-', '') === glued) ?? null
+}
+
+/** « chatelet », « Châtelet » → la station ; sinon la seule dont le nom commence ainsi. */
+export function findStation(text: string): Station | null {
+  const k = key(text)
+  if (!k) return null
+  const same = exactStation(text)
   if (same) return same
   if (k.length < 3) return null
   const starts = STATIONS.filter((s) => s.slug.startsWith(k + '-') || s.slug.startsWith(k))

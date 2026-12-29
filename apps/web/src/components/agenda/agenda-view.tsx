@@ -32,6 +32,9 @@ import { cn } from '@/lib/utils'
 
 export type SearchParams = Record<string, string | string[] | undefined>
 
+/** Lignes montrées quand tout ce qui répond est déjà en cours, avant « Tout voir ». */
+const ONGOING_OPEN = 5
+
 /** Pagination et traces des anciennes pages : jamais repris. */
 const IGNORED = new Set(['cursor', 'offset', 'limit', 'page'])
 
@@ -47,7 +50,7 @@ export function mergeParams(sp: SearchParams, fixed: Record<string, string> = {}
 }
 
 /** Une seule lecture de l'Agenda par requête (métadonnées + page). */
-export const loadAgenda = cache(async (qs: string): Promise<AgendaResponse> => getAgenda(new URLSearchParams(qs)))
+export const loadAgenda = cache(async (qs: string): Promise<AgendaResponse> => getAgenda(new URLSearchParams(qs), { explain: true }))
 
 /** Les compteurs par jour du mois regardé (aussi quand un jour est choisi). */
 const loadDays = cache(async (qs: string, month: string) => {
@@ -98,10 +101,15 @@ export async function AgendaView({
   const window = resolveWindow(u.when, now)
   const rawQ = params.get('q')?.trim() ?? ''
   // La ligne de filtres montre déjà le jour et la catégorie choisis : les étiquettes ne servent qu'à la recherche.
-  const chips = rawQ ? understoodChips(u, state, rawQ) : understoodChips(u, state).filter((c) => !['when', 'free', 'max', 'zone', 'arr'].includes(c.key) && !c.key.startsWith('cat-'))
+  const chips = rawQ ? understoodChips(u, state, rawQ) : understoodChips(u, state).filter((c) => !['when', 'free', 'max', 'zone', 'arr'].includes(c.key) && !/^(cat|mood)-/.test(c.key))
   const text = u.text ? foldText(u.text) : ''
   const named = Boolean(text) && ([...(agenda.artists ?? []), ...(agenda.venues ?? [])].some((x) => isNamed(x.name, text)))
-  const total = agenda.total ?? agenda.events.length
+  const ongoingTotal = agenda.ongoingTotal ?? agenda.ongoing?.length ?? 0
+  // Le soir du concert, la sortie est « en cours » : on la montre, au lieu de dire « 0 sortie ».
+  const onlyOngoing = agenda.events.length === 0 && (agenda.total ?? 0) === 0 && ongoingTotal > 0
+  const total = onlyOngoing ? ongoingTotal : (agenda.total ?? agenda.events.length)
+  const ongoing = onlyOngoing ? (agenda.ongoing ?? []).slice(0, ONGOING_OPEN) : (agenda.ongoing ?? [])
+  const listed = u.corrected ? withParam(asked, 'q', u.corrected.q) : asked
   const months = showCalendar ? monthLinks(agenda.months ?? [], state) : []
   const days = showCalendar && month ? dayLinks(month, dayCounts, state, now) : []
 
@@ -109,7 +117,7 @@ export async function AgendaView({
 
   const people =
     (agenda.artists?.length || agenda.venues?.length) ? (
-          <section aria-label="Artistes et lieux" className="mt-6 grid gap-3 md:grid-cols-2">
+          <section aria-label="Artistes et lieux" className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))]">
             {agenda.artists?.map((a) => (
               <div key={a.key} className="flex items-center gap-3 rounded-2xl border border-border bg-surface p-3">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
@@ -166,6 +174,25 @@ export async function AgendaView({
         </div>
       )}
 
+      {(u.corrected || u.ignored?.length || u.weekByDefault) && (
+        <div className="t-small mt-3 max-w-2xl space-y-1 text-text-secondary" role="status">
+          {u.corrected && (
+            <p>
+              Résultats pour «&nbsp;{u.corrected.to}&nbsp;».{' '}
+              <Link href={`/agenda?${withParam(withParam(params, 'q', rawQ), 'raw', '1')}`} rel="nofollow" prefetch={false} className="inline-flex min-h-11 items-center font-semibold text-accent hover:underline">
+                Garder «&nbsp;{u.corrected.from}&nbsp;»
+              </Link>
+            </p>
+          )}
+          {u.ignored?.map((i) => (
+            <p key={i.text}>
+              Pas pris en compte : <strong className="font-bold text-ink">«&nbsp;{i.text}&nbsp;»</strong>. {i.hint}
+            </p>
+          ))}
+          {u.weekByDefault && <p>Pas de jour indiqué : on montre les 7 prochains jours.</p>}
+        </div>
+      )}
+
       <div className="mt-4">
         <AgendaFilters state={state} whenLabel={u.whenLabel} months={months} />
       </div>
@@ -192,14 +219,15 @@ export async function AgendaView({
                   rel="nofollow"
                   prefetch={false}
                   aria-current={d.active ? 'page' : undefined}
-                  aria-label={`${d.weekday} ${d.day} : ${countLabel(d.n)}`}
                   className={cn(
                     'flex h-16 w-12 flex-col items-center justify-center rounded-xl transition-colors',
                     d.active ? 'bg-accent-soft text-accent' : d.n ? 'text-ink hover:bg-surface-hover' : 'text-text-faint hover:bg-surface-hover'
                   )}
                 >
-                  <span className={cn('t-micro', !d.active && 'text-text-muted')}>{d.weekday.replace('.', '')}</span>
+                  <span className={cn('t-micro', !d.active && 'text-text-muted')}>{d.weekday.replace('.', '')}</span>{' '}
                   <span className="t-title3">{d.day}</span>
+                  {/* Le nom lu commence par ce qui est écrit : « sam 2 », puis le jour en entier. */}
+                  <span className="sr-only">, {d.long} : {countLabel(d.n)}</span>
                   <span className={cn('mt-0.5 h-1 w-1 rounded-full', d.n ? 'bg-accent' : 'bg-transparent')} aria-hidden />
                 </Link>
               </li>
@@ -215,7 +243,7 @@ export async function AgendaView({
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-5">
         <p className="t-small py-2 text-text-secondary">
         <strong className="font-bold text-ink">{countLabel(total, u.categories)}</strong>
-        {u.whenLabel ? ` · ${u.whenLabel.charAt(0).toLowerCase()}${u.whenLabel.slice(1)}` : ' à venir'}
+        {u.whenLabel ? ` · ${u.whenLabel.charAt(0).toLowerCase()}${u.whenLabel.slice(1)}` : u.weekByDefault ? ' · 7 prochains jours' : onlyOngoing ? ' en ce moment' : ' à venir'}
         {cinemaApart && (
           <>
             {' · '}
@@ -242,38 +270,51 @@ export async function AgendaView({
         </div>
       )}
 
-      {agenda.ongoing && agenda.ongoing.length > 0 && (
-        <details className="group border-t border-border">
+      {ongoing.length > 0 && (
+        <details key={state.toString()} open={onlyOngoing} className="group border-t border-border">
           <summary className="t-body flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
             <span>
-              Expos et saisons <span className="font-normal text-text-muted">· {(agenda.ongoingTotal ?? agenda.ongoing.length).toLocaleString('fr-FR')} en cours</span>
+              {onlyOngoing ? 'En ce moment' : 'Expos et saisons'}{' '}
+              <span className="font-normal text-text-muted">
+                · {ongoingTotal.toLocaleString('fr-FR')}
+                {onlyOngoing ? '' : ' en cours'}
+              </span>
             </span>
             <ChevronDown className="h-5 w-5 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
           </summary>
-          <EventList events={agenda.ongoing} now={now} className="border-t border-border lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0" />
-          {(agenda.ongoingTotal ?? 0) > agenda.ongoing.length && (
+          <EventList events={ongoing} now={now} className="border-t border-border lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0" />
+          {ongoingTotal > ongoing.length && (
             <Link
               href={agendaHref(withParam(state, 'affiche', '1'))}
               className="t-small flex min-h-12 items-center justify-center gap-1 border-t border-border font-semibold text-accent hover:text-accent-hover"
             >
-              Tout voir · {agenda.ongoingTotal} en cours
+              Tout voir · {ongoingTotal} en cours
             </Link>
           )}
         </details>
       )}
 
-      {agenda.events.length === 0 ? (
+      {onlyOngoing ? null : agenda.events.length === 0 ? (
         <EmptyState
           className="mt-6"
-          title="Rien pour ces critères"
+          title={agenda.empty?.title ?? 'Rien pour ces critères'}
+          choices={agenda.empty?.alternatives.map((a) => ({ href: agendaHref(new URLSearchParams(a.params)), label: a.label, note: countLabel(a.n) }))}
           actions={
-            emptyActions ?? [
+            agenda.empty?.alternatives.length ? undefined : emptyActions ?? [
               ...(chips.length ? [{ href: '/agenda', label: 'Tout l’agenda' }] : []),
               { href: '/ce-week-end', label: 'Ce week-end' },
             ]
           }
         >
-          {rawQ ? 'Essaie un mot plus simple, un autre mois, ou retire un filtre.' : 'Essaie un autre mois ou retire un filtre.'}
+          {agenda.empty?.closest ? (
+            <p>
+              Tu cherches{' '}
+              <Link href={`/agenda?q=${encodeURIComponent(agenda.empty.closest)}`} className="inline-flex min-h-11 items-center font-semibold text-accent hover:underline">
+                {agenda.empty.closest}
+              </Link>
+              &nbsp;?
+            </p>
+          ) : agenda.empty?.alternatives.length ? 'Change un seul critère :' : rawQ ? 'Essaie un mot plus simple, un autre mois, ou retire un filtre.' : 'Essaie un autre mois ou retire un filtre.'}
         </EmptyState>
       ) : (
         <DayList
@@ -283,7 +324,7 @@ export async function AgendaView({
           initial={agenda.ongoing?.length ? agenda.events.filter((e) => !(isLongRun(e) && new Date(e.startDate) < now)) : agenda.events}
           nextCursor={agenda.nextCursor}
           nextOffset={agenda.nextOffset}
-          params={asked.toString()}
+          params={listed.toString()}
           nowIso={now.toISOString()}
           fromIso={affiche ? (window && window.start > now ? window.start : now).toISOString() : window && window.start > now ? window.start.toISOString() : null}
           groupBy={groupBy}

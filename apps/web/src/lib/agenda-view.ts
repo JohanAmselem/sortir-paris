@@ -4,7 +4,7 @@
  * compris », regroupement par jour ou par créneau. Aucune dépendance serveur :
  * utilisée par les composants serveur ET par la liste client (« Voir plus »).
  */
-import { CATEGORY_BY_SLUG } from './events/taxonomy'
+import { CATEGORY_BY_SLUG, INTENT_BY_SLUG, TOPIC_RULES } from './events/taxonomy'
 import { GENRE_BY_SLUG } from './tastes'
 import { formatLongDay, isLongRun, parisDate, parisNightDay, parisParts } from './paris-time'
 import type { AgendaUnderstood, DayCountV2, MonthCountV2 } from './api-v2/contract'
@@ -44,8 +44,21 @@ export function agendaState(sp: Params, understood: AgendaUnderstood): URLSearch
     const v = read(sp, key)
     if (v) s.set(key, v)
   }
+  // Les critères lus dans le texte deviennent de vrais filtres, retirables un par un.
+  if (understood.arrondissements?.length) s.set('arr', understood.arrondissements.join(','))
+  if (understood.maxPrice != null) s.set('max', String(understood.maxPrice))
+  if (understood.topics?.length) s.set('topic', understood.topics.join(','))
+  if (understood.intents?.length) s.set('mood', understood.intents.join(','))
+  if (understood.hour) s.set('hour', understood.hour.param)
+  if (understood.station) {
+    s.set('pres', understood.station.slug)
+    for (const k of ['lat', 'lng', 'radius']) s.delete(k)
+  }
   if (understood.free) s.delete('max')
-  if (understood.text) s.set('q', understood.text)
+  if (understood.text) {
+    s.set('q', understood.text)
+    if (read(sp, 'raw') === '1') s.set('raw', '1')
+  }
   return s
 }
 
@@ -119,12 +132,16 @@ export interface DayLink {
   key: string
   /** « lun. » */
   weekday: string
+  /** « lundi 4 janvier » */
+  long: string
   day: number
   n: number
   href: string
   active: boolean
 }
 
+const WEEKDAYS_LONG = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
+const MONTHS_LONG = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 const WEEKDAYS_SHORT = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.']
 
 /** Les jours du mois (à partir d'aujourd'hui pour le mois en cours), avec leur compteur. */
@@ -142,6 +159,7 @@ export function dayLinks(month: string, days: DayCountV2[], state: URLSearchPara
     out.push({
       key,
       weekday: WEEKDAYS_SHORT[weekday],
+      long: `${WEEKDAYS_LONG[weekday]} ${d === 1 ? '1er' : d} ${MONTHS_LONG[m - 1]}`,
       day: d,
       n: counts.get(key) ?? 0,
       href: agendaHref(withParam(state, 'when', key)),
@@ -154,7 +172,9 @@ export function dayLinks(month: string, days: DayCountV2[], state: URLSearchPara
 export interface Chip {
   key: string
   label: string
+  /** L'Agenda sans ce critère : son adresse (site) et ses paramètres (appli). */
   href: string
+  params: string
 }
 
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -170,34 +190,49 @@ export function displayedText(raw: string | null | undefined, understoodText: st
   return words.length ? words.join(' ') : understoodText
 }
 
-/** Puces retirables : la date, les catégories, le prix, le quartier, le texte. */
+const without = (params: URLSearchParams) => ({ href: agendaHref(params), params: params.toString() })
+
+/** Puces retirables : la date, l'heure, le lieu, les catégories, le prix, le quartier, le texte. */
 export function understoodChips(understood: AgendaUnderstood, state: URLSearchParams, raw?: string | null): Chip[] {
   const chips: Chip[] = []
   if (understood.when && understood.whenLabel) {
-    chips.push({ key: 'when', label: understood.whenLabel, href: agendaHref(withParam(state, 'when', null)) })
+    chips.push({ key: 'when', label: understood.whenLabel.charAt(0).toLowerCase() + understood.whenLabel.slice(1), ...without(withParam(state, 'when', null)) })
   }
+  if (understood.hour) chips.push({ key: 'hour', label: understood.hour.label, ...without(withParam(state, 'hour', null)) })
+  if (understood.station) chips.push({ key: 'pres', label: understood.station.label, ...without(withParam(state, 'pres', null)) })
   for (const slug of understood.impliedCategories ? [] : understood.categories) {
     const rest = understood.categories.filter((c) => c !== slug)
     chips.push({
       key: `cat-${slug}`,
       label: (CATEGORY_BY_SLUG[slug]?.plural ?? slug).toLowerCase(),
-      href: agendaHref(withParam(state, 'cat', rest.length ? rest.join(',') : null)),
+      ...without(withParam(state, 'cat', rest.length ? rest.join(',') : null)),
     })
   }
   for (const g of understood.genres ?? []) {
     const rest = understood.genres!.filter((x) => x !== g)
-    chips.push({ key: `genre-${g}`, label: (GENRE_BY_SLUG[g]?.label ?? g).toLowerCase(), href: agendaHref(withParam(state, 'genre', rest.length ? rest.join(',') : null)) })
+    chips.push({ key: `genre-${g}`, label: (GENRE_BY_SLUG[g]?.label ?? g).toLowerCase(), ...without(withParam(state, 'genre', rest.length ? rest.join(',') : null)) })
   }
-  if (understood.free) chips.push({ key: 'free', label: 'gratuit', href: agendaHref(withParam(state, 'free', null)) })
-  const max = state.get('max')
-  if (max) chips.push({ key: 'max', label: `moins de ${max} €`, href: agendaHref(withParam(state, 'max', null)) })
-  const zone = state.get('zone')
-  if (zone === 'paris' || zone === 'banlieue') {
-    chips.push({ key: 'zone', label: zone === 'paris' ? 'Paris' : 'banlieue', href: agendaHref(withParam(state, 'zone', null)) })
+  if (understood.free) chips.push({ key: 'free', label: 'gratuit', ...without(withParam(state, 'free', null)) })
+  for (const t of understood.topics ?? []) {
+    const rest = understood.topics!.filter((x) => x !== t)
+    chips.push({ key: `topic-${t}`, label: (TOPIC_RULES[t]?.label ?? t).toLowerCase(), ...without(withParam(state, 'topic', rest.length ? rest.join(',') : null)) })
+  }
+  for (const i of understood.intents ?? []) {
+    const rest = understood.intents!.filter((x) => x !== i)
+    chips.push({ key: `mood-${i}`, label: (INTENT_BY_SLUG[i]?.label ?? i).toLowerCase(), ...without(withParam(state, 'mood', rest.length ? rest.join(',') : null)) })
   }
   const arr = state.get('arr')
-  if (arr) chips.push({ key: 'arr', label: arr.split(',').join(', '), href: agendaHref(withParam(state, 'arr', null)) })
-  if (understood.text) chips.push({ key: 'q', label: `« ${displayedText(raw, understood.text)} »`, href: agendaHref(withParam(state, 'q', null)) })
+  if (arr) {
+    const list = arr.split(',')
+    chips.push({ key: 'arr', label: `${list.join(', ')} arrondissement${list.length > 1 ? 's' : ''}`, ...without(withParam(state, 'arr', null)) })
+  }
+  const max = state.get('max')
+  if (max) chips.push({ key: 'max', label: `${max}\u00a0€ maximum`, ...without(withParam(state, 'max', null)) })
+  const zone = state.get('zone')
+  if (zone === 'paris' || zone === 'banlieue') {
+    chips.push({ key: 'zone', label: zone === 'paris' ? 'Paris' : 'banlieue', ...without(withParam(state, 'zone', null)) })
+  }
+  if (understood.text) chips.push({ key: 'q', label: `« ${displayedText(raw, understood.text)} »`, ...without(withParam(withParam(state, 'q', null), 'raw', null)) })
   return chips
 }
 

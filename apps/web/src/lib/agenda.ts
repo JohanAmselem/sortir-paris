@@ -5,13 +5,18 @@
  * /api/v2/agenda (app 2.0).
  */
 import 'server-only'
-import { suggestArtists } from '@/lib/member/artists'
+import { closestArtist, suggestArtists } from '@/lib/member/artists'
 import { getSuggestions } from '@/lib/events/suggest'
 import { getDayCounts, getMonthCounts } from '@/lib/events/calendar'
 import { parseEventParams } from '@/lib/events/params'
 import { safeQueryEvents } from '@/lib/events/query'
 import { formatMonthChip, resolveWindow } from '@/lib/paris-time'
-import type { AgendaResponse } from '@/lib/api-v2/contract'
+import { stationBySlug } from '@/lib/evening/stations'
+import { hourLabel, hourToParam } from '@/lib/search/read-query'
+import { correctTypo } from '@/lib/search/typos'
+import { emptyTitle, relaxations } from '@/lib/agenda-empty'
+import { agendaState, withParam, withoutCinema } from '@/lib/agenda-view'
+import type { AgendaResponse, AgendaUnderstood } from '@/lib/api-v2/contract'
 import type { EventQuery } from '@/lib/events/types'
 
 type Params = Record<string, string | string[] | undefined> | URLSearchParams
@@ -34,7 +39,29 @@ export function isAfficheMode(params: Params): boolean {
 export function agendaQuery(params: Params, now: Date = new Date()): EventQuery {
   const q = parseEventParams(params, now, { readDates: true })
   if (isAfficheMode(params)) return { ...q, runsOnly: true, ongoingOnly: true, sort: q.near ? 'distance' : 'ending' }
-  return { ...q, sort: q.near ? 'distance' : 'soon', excludeOngoing: true }
+  // Autour d'une station, on garde l'ordre des dates : la distance ne sert qu'à « près de moi ».
+  return { ...q, sort: q.near && !q.station ? 'distance' : 'soon', excludeOngoing: true }
+}
+
+function understand(query: EventQuery, whenLabel: string | null, text: string | null): AgendaUnderstood {
+  const station = stationBySlug(query.station)
+  return {
+    when: query.weekByDefault ? null : (query.when ?? null),
+    whenLabel: query.weekByDefault ? null : whenLabel,
+    text,
+    categories: query.categories ?? [],
+    free: Boolean(query.free),
+    ...(query.impliedCategories ? { impliedCategories: true } : {}),
+    ...(query.genres?.length ? { genres: query.genres } : {}),
+    ...(query.topics?.length ? { topics: query.topics } : {}),
+    ...(query.intents?.length ? { intents: query.intents } : {}),
+    ...(query.arrondissements?.length ? { arrondissements: query.arrondissements } : {}),
+    ...(query.maxPrice != null && !query.free ? { maxPrice: query.maxPrice } : {}),
+    ...(query.hour ? { hour: { param: hourToParam(query.hour), label: hourLabel(query.hour) } } : {}),
+    ...(station ? { station: { slug: station.slug, name: station.name, label: `à moins de 1,5\u00a0km de ${station.name}` } } : {}),
+    ...(query.weekByDefault ? { weekByDefault: true } : {}),
+    ...(query.ignored?.length ? { ignored: query.ignored } : {}),
+  }
 }
 
 const safe = async <T>(p: Promise<T>, fallback: T, label: string): Promise<T> => {
@@ -46,9 +73,60 @@ const safe = async <T>(p: Promise<T>, fallback: T, label: string): Promise<T> =>
   }
 }
 
-export async function getAgenda(params: Params, opts: { limit?: number; offset?: number } = {}): Promise<AgendaResponse> {
+interface AgendaOptions {
+  limit?: number
+  offset?: number
+  /** L'écran sait dire « Résultats pour « concert » » : sans cela, on ne corrige rien. */
+  explain?: boolean
+}
+
+/** L'Agenda, et quand il est vide : une faute de frappe corrigée, sinon ce qu'on peut changer. */
+export async function getAgenda(params: Params, opts: AgendaOptions = {}): Promise<AgendaResponse> {
+  const body = await readAgenda(params, opts)
+  if (body.total !== 0 || body.ongoingTotal || !opts.explain || isAfficheMode(params)) return body
+
+  const typed = param(params, 'q')?.trim() ?? ''
+  const asIs = param(params, 'raw') === '1'
+  const u = body.understood
+  if (u.text && !asIs) {
+    const fix = correctTypo(typed)
+    if (fix) {
+      const again = await readAgenda(withParam(asSearch(params), 'q', fix.q), opts)
+      if (again.total || again.ongoingTotal) return { ...again, understood: { ...again.understood, corrected: fix } }
+    }
+  }
+  const state = agendaState(params, u)
+  const [closest, ...counts] = await Promise.all([
+    u.text && !asIs ? safe(closestArtist(u.text), null, 'closest artist') : null,
+    ...relaxations(u, state, typed).map(async ({ label, params: next }) => {
+      // Le nombre annoncé est celui de la page ouverte : mêmes filtres, cinéma à part compris.
+      const page = await safeQueryEvents({ ...listQuery(agendaQuery(withoutCinema(next))), limit: 1 })
+      return { label, params: next.toString(), n: 'error' in page && page.error ? 0 : (page.total ?? 0) }
+    }),
+  ])
+  return { ...body, empty: { title: emptyTitle(u, state, typed), alternatives: counts.filter((c) => c.n > 0), closest } }
+}
+
+function asSearch(params: Params): URLSearchParams {
+  if (params instanceof URLSearchParams) return params
+  const s = new URLSearchParams()
+  for (const k of Object.keys(params)) {
+    const v = param(params, k)
+    if (v != null) s.set(k, v)
+  }
+  return s
+}
+
+/** Sans ce qui ne change pas la liste (sinon la même liste serait gardée plusieurs fois). */
+function listQuery(q: EventQuery): EventQuery {
+  const { ignored: _ignored, weekByDefault: _week, station: _station, ...rest } = q
+  return rest
+}
+
+async function readAgenda(params: Params, opts: AgendaOptions): Promise<AgendaResponse> {
   const now = new Date()
-  const query = agendaQuery(params, now)
+  const read = agendaQuery(params, now)
+  const query = listQuery(read)
   const affiche = isAfficheMode(params)
   const limit = Math.min(Math.max(opts.limit ?? AGENDA_PAGE, 1), 48)
   const byOffset = query.sort !== 'soon'
@@ -59,7 +137,8 @@ export async function getAgenda(params: Params, opts: { limit?: number; offset?:
 
   const [page, ongoing, months, days, artists, venues] = await Promise.all([
     safeQueryEvents({ ...query, limit, offset }),
-    firstPage && !affiche
+    // Une expo en cours n'a pas d'heure de début ce soir-là : rien à montrer « après 22 h ».
+    firstPage && !affiche && !query.hour
       ? safeQueryEvents({ ...query, excludeOngoing: false, ongoingOnly: true, runsOnly: true, cursor: null, sort: 'ending', limit: 10 })
       : null,
     firstPage ? safe(getMonthCounts(query), [], 'months') : null,
@@ -72,16 +151,9 @@ export async function getAgenda(params: Params, opts: { limit?: number; offset?:
   if ('error' in page && page.error) throw new Error('agenda listing failed')
 
   const body: AgendaResponse = {
-    understood: {
-      when: query.when ?? null,
-      whenLabel: window?.label ?? null,
-      text,
-      categories: query.categories ?? [],
-      free: Boolean(query.free),
-      ...(query.impliedCategories ? { impliedCategories: true } : {}),
-      ...(query.genres?.length ? { genres: query.genres } : {}),
-    },
-    events: page.events,
+    understood: understand(read, window?.label ?? null, text),
+    // La distance d'une carte se lit « de moi » : on ne l'écrit pas quand elle part d'une station.
+    events: read.station ? page.events.map((e) => ({ ...e, distanceKm: null })) : page.events,
     nextCursor: page.nextCursor ?? null,
     nextOffset: byOffset && page.hasMore ? offset + page.events.length : null,
   }

@@ -60,6 +60,39 @@ export async function suggestArtists(raw: string): Promise<ArtistSuggestion[]> {
   return withTimeout(cachedSuggestions(q), STATEMENT_TIMEOUT_MS + 1500, 'artistSuggest')
 }
 
+/** Assez proche pour poser la question (« Tu cherches Ilyes Djadel ? »), jamais pour corriger d'office. */
+const CLOSE_ENOUGH = 0.5
+
+async function loadClosest(q: string): Promise<string | null> {
+  const rows = await withStatementTimeout(STATEMENT_TIMEOUT_MS, (tx) =>
+    tx
+      .select({ name: sql<string>`min(${eventArtists.name})` })
+      .from(eventArtists)
+      .innerJoin(events, eq(events.id, eventArtists.eventId))
+      .where(
+        and(
+          sql`similarity(${eventArtists.artistKey}, ${q}) >= ${CLOSE_ENOUGH}`,
+          eq(events.status, 'active'),
+          isNull(events.canonicalEventId),
+          gte(events.startDate, sql`now()`)
+        )
+      )
+      .groupBy(eventArtists.artistKey)
+      .orderBy(sql`similarity(${eventArtists.artistKey}, ${q}) desc`, asc(eventArtists.artistKey))
+      .limit(1)
+  )
+  return rows[0]?.name ?? null
+}
+
+const cachedClosest = unstable_cache(loadClosest, ['artist-closest-v1'], { revalidate: 1800, tags: ['events'] })
+
+/** L'artiste à l'affiche dont le nom ressemble le plus à ce texte, ou null. */
+export async function closestArtist(raw: string): Promise<string | null> {
+  const q = artistKey(raw.slice(0, 120)).slice(0, ARTIST_KEY_MAX).trim()
+  if (q.length < 5) return null
+  return withTimeout(cachedClosest(q), STATEMENT_TIMEOUT_MS + 1500, 'closestArtist')
+}
+
 export interface ArtistDate {
   key: string
   slug: string

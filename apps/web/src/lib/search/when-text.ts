@@ -43,13 +43,16 @@ const CONTEXT_WORDS = new Set(
     'en de du au mois debut fin mi le la les concert concerts expo expos exposition expositions theatre spectacle spectacles ' +
     'danse cinema film films festival festivals soiree soirees atelier ateliers visite visites conference conferences ' +
     'sortie sorties sortir quoi faire jazz rock rap electro techno metal pop classique opera humour stand-up standup ' +
-    'gratuit gratuits gratuite famille enfants'
+    'gratuit gratuits gratuite famille enfant enfants'
   ).split(' ')
 )
 
 /** Around a weekday, only real context words count (not « au », « du », « le »…). */
 const PREPOSITIONS = new Set(['en', 'de', 'du', 'au', 'le', 'la', 'les', 'mois', 'debut', 'fin', 'mi'])
 const WEEKDAY_CONTEXT = new Set([...CONTEXT_WORDS].filter((w) => !PREPOSITIONS.has(w)))
+
+/** « samedi », « le samedi », « ce samedi » juste avant une date écrite en entier. */
+const WEEKDAY_BEFORE = new RegExp(`\\s(?:(?:le|ce|du)\\s)?(?:${Object.keys(WEEKDAYS).join('|')})\\s*$`)
 
 const FILLERS = /^(?:(?:a|au|aux|de|des|du|en|et|la|le|les|l|d|un|une|pour|avec|ce|cet|cette|ces|paris|mois)\s*)*$/
 
@@ -80,7 +83,8 @@ function dayLabel(iso: string, now: Date): string {
   return formatDayLabel(new Date(Date.UTC(y, m - 1, d, 12)), now)
 }
 
-export function whenFromText(raw: string, now: Date = new Date()): WhenFromText {
+/** `criteria` : le reste de la phrase a déjà donné un critère (« dimanche près de Bastille »), le jour seul est donc une date. */
+export function whenFromText(raw: string, now: Date = new Date(), opts: { criteria?: boolean } = {}): WhenFromText {
   const none: WhenFromText = { when: null, label: null, rest: raw.trim() || null }
   if (!raw.trim()) return { when: null, label: null, rest: null }
   const today = parisNightDay(now)
@@ -157,7 +161,7 @@ export function whenFromText(raw: string, now: Date = new Date()): WhenFromText 
         if (!m[3] && y < today.year) y = today.year
         when = isoDay(y, mo, d)
         label = dayLabel(when, now)
-        rest = rest.replace(m[0], ' ')
+        rest = `${rest.slice(0, m.index).replace(WEEKDAY_BEFORE, ' ')} ${rest.slice(m.index + m[0].length)}`
       }
     }
   }
@@ -174,7 +178,9 @@ export function whenFromText(raw: string, now: Date = new Date()): WhenFromText 
       if (!validDay(y, mo, d)) continue
       when = isoDay(y, mo, d)
       label = dayLabel(when, now)
-      rest = rest.replace(m[0], ' ')
+      // « samedi 2 janvier » : le jour de la semaine fait partie de la date, on ne le cherche pas comme un mot.
+      const before = rest.slice(0, m.index).replace(WEEKDAY_BEFORE, ' ')
+      rest = `${before} ${rest.slice(m.index + m[0].length)}`
       break
     }
   }
@@ -192,7 +198,7 @@ export function whenFromText(raw: string, now: Date = new Date()): WhenFromText 
       const nextOk = next == null || next === 'soir' || next === 'prochain' || next === 'matin' || next === 'apres-midi' || WEEKDAY_CONTEXT.has(next)
       const prevOk = prev == null || prev === 'ce' || WEEKDAY_CONTEXT.has(prev)
       const alone = tokens.length === 1
-      if (!alone && prevOk && nextOk && (marked || (prev != null && WEEKDAY_CONTEXT.has(prev)) || (next != null && WEEKDAY_CONTEXT.has(next)))) {
+      if ((!alone || opts.criteria) && prevOk && nextOk && (marked || (alone && opts.criteria) || (prev != null && WEEKDAY_CONTEXT.has(prev)) || (next != null && WEEKDAY_CONTEXT.has(next)))) {
         const end = i + (next === 'soir' || next === 'prochain' || next === 'matin' || next === 'apres-midi' ? 2 : 1)
         const start = prev === 'ce' ? i - 1 : i
         const target = WEEKDAYS[tokens[i]]

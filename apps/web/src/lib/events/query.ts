@@ -15,7 +15,7 @@ import { SIGNATURE_VENUE_REGEX, isSignatureVenue } from '@/lib/venues-signature'
 import { hdImageUrl } from '@/lib/images'
 import { plainText } from '@/lib/plain-text'
 import { GENRE_BY_SLUG, MUSIC_CATEGORIES } from '@/lib/tastes'
-
+import { searchTokens, tokenMatch } from '@/lib/search/tokens'
 import { LINK_DEAD_AFTER, TICKET_MAX_AGE_DAYS, freshTicket, type TicketState } from './ticket'
 
 export { foldText }
@@ -74,31 +74,14 @@ const eventSearchText = foldSql(
   sql`${events.title} || ' ' || coalesce(${events.shortDesc}, '') || ' ' || coalesce(${events.keywords}, '')`
 )
 
+/** « vers 20 h » : une demi-heure avant ou après. */
+const AROUND_MINUTES = 30
+
 /** Text match on the event or on its venue name (venues is small). `= any(array(…))`
  * lets Postgres combine both indexes (BitmapOr): 4.2 s → 0.17 s for "jazz". */
 export function textMatch(op: 'like' | '~', pattern: string): SQL {
   return sql`(${eventSearchText} ${sql.raw(op)} ${pattern}
     or ${events.venueId} = any(array(select v.id from venues v where ${foldSql(sql`v.name`)} ${sql.raw(op)} ${pattern})))`
-}
-
-const STOP_WORDS = new Set(
-  'a au aux avec ce ces dans de des du en et je la le les mon ma mes ou par pas pour quelque chose sur un une veux voudrais cherche ce soir paris sortir sortie truc'.split(
-    ' '
-  )
-)
-
-/** Search words matched as whole words (music genres; see search-synonyms.ts). */
-const WHOLE_WORD_TOKENS = new Set([
-  'metal', 'metalcore', 'rock', 'punk', 'hardcore', 'jazz', 'blues', 'rap', 'techno', 'electro', 'house',
-  'reggae', 'ska', 'soul', 'funk', 'folk', 'rnb', 'disco', 'salsa', 'grunge', 'emo', 'indie',
-])
-
-export function searchTokens(q: string): string[] {
-  return foldText(q)
-    .replace(/[^a-z0-9\s-]/g, ' ')
-    .split(/\s+/)
-    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t))
-    .slice(0, 6)
 }
 
 export function intentCondition(slug: string): SQL | null {
@@ -344,6 +327,17 @@ export function buildConditions(
     conds.push(sql`not (${events.ticketShown} = 'sold_out' and coalesce(${events.ticketShownAt}, '-infinity') > ${ts(new Date(now.getTime() - TICKET_MAX_AGE_DAYS * 86400_000))})`)
     conds.push(sql`${events.linkFailures} < ${LINK_DEAD_AFTER}`)
   }
+  if (query.hour) {
+    // Une soirée va de 5 h à 5 h : « après 22 h » compte aussi un DJ à 0 h 30. Sans heure connue, on ne promet rien.
+    const night = (m: number) => (m + 1440 - 300) % 1440
+    const at = night(query.hour.minutes)
+    const local = sql`(${events.startDate} at time zone 'Europe/Paris')`
+    const start = sql`((extract(hour from ${local})::int * 60 + extract(minute from ${local})::int + 1140) % 1440)`
+    conds.push(sql`${events.timeKnown}`)
+    if (query.hour.kind === 'after') conds.push(sql`${start} >= ${at}`)
+    else if (query.hour.kind === 'before') conds.push(sql`${start} < ${at}`)
+    else conds.push(sql`${start} between ${at - AROUND_MINUTES} and ${at + AROUND_MINUTES}`)
+  }
   const startRef = window?.start ?? now
   // Les agendas ouverts redatent une exposition au jour même : elle est « en cours », pas une
   // sortie du jour. Pareil sans horaire connu. Une pièce avec une heure reste au jour de sa prochaine séance.
@@ -369,10 +363,9 @@ export function buildConditions(
     conds.push(rule.excludePattern ? sql`(${match} and not ${textMatch('~', foldText(rule.excludePattern))})` : match)
   }
   if (query.q) {
-    const tokens = searchTokens(query.q)
-    for (const t of tokens) {
-      // Genre words match whole words only ("metal" must not find "Métallos").
-      conds.push(WHOLE_WORD_TOKENS.has(t) ? textMatch('~', `\\m${t}\\M`) : textMatch('like', '%' + t + '%'))
+    for (const t of searchTokens(query.q)) {
+      const { op, pattern } = tokenMatch(t)
+      conds.push(textMatch(op, pattern))
     }
   }
   if (query.near) {
@@ -544,7 +537,7 @@ export function withTimeout<T>(promise: Promise<T>, ms = 8000, label = 'query'):
 // Keyed by the query only: entries are refreshed in the background every 5 min and
 // the previous result keeps being served while (or if) the refresh fails.
 // 15 min: the catalogue changes twice a day (scrapes); each refresh is a database query.
-const cachedQuery = unstable_cache(runQuery, ['events-query-v8'], { revalidate: 900, tags: ['events'] })
+const cachedQuery = unstable_cache(runQuery, ['events-query-v9'], { revalidate: 900, tags: ['events'] })
 
 /** Cached, time-bucketed event query. Geolocated queries are rounded to ~100 m for cache hits. */
 export function queryEvents(query: EventQuery): Promise<EventPage> {

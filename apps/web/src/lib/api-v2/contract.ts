@@ -63,6 +63,29 @@ export interface AgendaUnderstood {
   impliedCategories?: boolean
   /** Styles choisis (paramètre `genre`). */
   genres?: string[]
+  /** Critères lus dans le texte ou choisis (30/12/2026) ; absents quand il n'y en a pas. */
+  topics?: string[]
+  intents?: string[]
+  arrondissements?: string[]
+  maxPrice?: number
+  /** Heure de début : valeur du paramètre `hour` et libellé (« après 22 h »). */
+  hour?: { param: string; label: string }
+  /** Station nommée : valeur du paramètre `pres` et libellé (« à moins de 1,5 km de Bastille »). */
+  station?: { slug: string; name: string; label: string }
+  /** Une heure sans jour : on lit les 7 prochains jours. */
+  weekByDefault?: boolean
+  /** Ce qu'on n'a pas su prendre en compte, à dire à l'écran. */
+  ignored?: Array<{ text: string; hint: string }>
+  /** Mot corrigé (« consert » → « concert »). `q` : la recherche à envoyer pour la suite de la liste. */
+  corrected?: { from: string; to: string; q: string }
+}
+
+/** Sans résultat : ce que donnerait la même recherche avec un critère de moins. */
+export interface AgendaAlternative {
+  label: string
+  /** Paramètres de l'Agenda. */
+  params: string
+  n: number
 }
 
 export interface AgendaArtist {
@@ -97,6 +120,8 @@ export interface AgendaResponse {
   /** Quand il y a un texte : artistes et lieux qui correspondent. */
   artists?: AgendaArtist[]
   venues?: AgendaVenue[]
+  /** Quand il n'y a rien du tout : ce qui manque, un critère à changer, un nom proche. */
+  empty?: { title: string; alternatives: AgendaAlternative[]; closest: string | null }
 }
 
 // ── Goûts, lettre, « Pour toi » (22/12/2026) ─────────────────────────────────

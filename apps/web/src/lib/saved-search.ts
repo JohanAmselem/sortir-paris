@@ -12,7 +12,7 @@ export const MAX_SEARCHES = 10
 /** La requête d'une recherche suivie. */
 export function savedQuery(params: URLSearchParams | string): EventQuery {
   const q = parseEventParams(new URLSearchParams(params), new Date(), { readDates: true })
-  return { ...q, when: null, near: null, sort: undefined, cursor: null, runsEndingWithinDays: null, excludeCategories: [] }
+  return { ...q, when: null, near: null, station: null, hour: null, weekByDefault: false, ignored: undefined, sort: undefined, cursor: null, runsEndingWithinDays: null, excludeCategories: [] }
 }
 
 export function searchLabel(q: EventQuery): string {

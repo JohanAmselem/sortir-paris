@@ -141,7 +141,7 @@ describe('puces « On a compris »', () => {
   })
   it('montre aussi le prix et la zone', () => {
     const state = new URLSearchParams({ max: '20', zone: 'banlieue' })
-    expect(understoodChips(understood(), state).map((c) => c.label)).toEqual(['moins de 20 €', 'banlieue'])
+    expect(understoodChips(understood(), state).map((c) => c.label)).toEqual(['20\u00a0€ maximum', 'banlieue'])
   })
 })
 

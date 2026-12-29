@@ -1,3 +1,5 @@
+import type { HourFilter, IgnoredText } from '../search/read-query'
+
 /**
  * Lean, serialisable event shape used by every card and list.
  * Dates are ISO strings so results can go through the Next data cache.
@@ -73,6 +75,14 @@ export interface EventQuery {
   /** One card per film for cinema séances (default true). */
   groupFilms?: boolean
   near?: { lat: number; lng: number; radiusKm?: number } | null
+  /** Station nommée dans la recherche (slug) : `near` vient d'elle, la liste reste triée par date. */
+  station?: string | null
+  /** « après 22 h » : heure de début, à Paris. Écarte les sorties sans heure connue. */
+  hour?: HourFilter | null
+  /** Aucun jour demandé avec une heure : on lit les 7 prochains jours, et on le dit. */
+  weekByDefault?: boolean
+  /** Ce qu'on n'a pas su prendre en compte dans le texte. */
+  ignored?: IgnoredText[]
   /** 'paris' = Paris intra-muros only, 'banlieue' = outside Paris only. Default: both. */
   zone?: 'paris' | 'banlieue' | null
   q?: string | null

@@ -116,6 +116,7 @@ def event_from_dice(e: dict, category_slug: Optional[str] = None) -> Optional[di
         category_slug=category_slug,
         event_status="cancelled" if "cancel" in status else "scheduled",
         is_online=False,
+        ticket_state={"sold-out": "sold_out", "on-sale": "on_sale"}.get(status, "unknown"),
     )
 
 

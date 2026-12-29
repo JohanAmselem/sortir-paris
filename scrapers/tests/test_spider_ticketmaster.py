@@ -73,7 +73,7 @@ def test_collapse_series():
     assert len(series) == 1
     s = series[0]
     assert s["start_date"] == "2026-10-10T09:00:00Z" and s["end_date"] == "2026-10-14T10:00:00Z"
-    assert s["time_known"] is False
+    assert s["time_known"] is True and len(s["sessions"]) == 12  # chaque créneau garde son heure (CAT-002)
     assert tm.collapse_series(slots)[0]["source_id"] == s["source_id"]  # stable across runs
 
 

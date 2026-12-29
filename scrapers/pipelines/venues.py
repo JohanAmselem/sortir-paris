@@ -48,6 +48,34 @@ def _guarded(cur, sql: str, params: dict, fetch: bool = False):
     return row
 
 
+CORRECTED_SQL = """
+SELECT venue_id::text, source_value ->> 'address' FROM catalog_corrections
+WHERE venue_id IS NOT NULL AND lifted_at IS NULL AND source_value ->> 'address' <> ''
+"""
+
+
+def corrected_addresses(cur) -> Dict[str, str]:
+    """Lieux dont l'adresse a été corrigée à la main → l'adresse que leurs sources écrivent encore."""
+    cur.execute("SAVEPOINT venue")
+    try:
+        cur.execute(CORRECTED_SQL)
+        out = {r[0]: r[1] for r in cur.fetchall() or [] if len(r) == 2}
+    except Exception as e:
+        cur.execute("ROLLBACK TO SAVEPOINT venue")
+        print(f"  [venues] corrections illisibles : {e}")
+        return {}
+    cur.execute("RELEASE SAVEPOINT venue")
+    return out
+
+
+def _elsewhere(here: dict, venue: dict) -> bool:
+    """La source parle d'un autre lieu. L'adresse d'avant correction compte aussi comme la sienne."""
+    if not distinct_places(here, venue):
+        return False
+    before = venue.get("address_before")
+    return not before or distinct_places(here, {**venue, "address": before})
+
+
 class VenueResolver:
     """Resolves venues against an in-memory index loaded once (one query), so a source
     with thousands of events does not pay several round trips per event."""
@@ -73,13 +101,16 @@ class VenueResolver:
             ORDER BY canonical_venue_id NULLS FIRST, (lat IS NULL), created_at
             """
         )
-        for row in cur.fetchall() or []:
+        rows = cur.fetchall() or []
+        before = corrected_addresses(cur)
+        for row in rows:
             if len(row) < 10:
                 continue
             vid, cvid, lat, lng, name, nn, address, zip_code, website, arr = row
             self._add({"id": vid, "canonical_venue_id": cvid, "lat": lat, "lng": lng, "name": name,
                        "normalized_name": nn or normalize_venue_name(name or ""), "address": address,
-                       "zip_code": zip_code, "website": website, "arrondissement": arr})
+                       "zip_code": zip_code, "website": website, "arrondissement": arr,
+                       **({"address_before": before[str(vid)]} if str(vid) in before else {})})
 
     @staticmethod
     def _cell(lat, lng) -> Tuple[int, int]:
@@ -149,7 +180,7 @@ class VenueResolver:
 
         def other_place(cand) -> bool:
             v = self._rows.get(cand)
-            return bool(v) and distinct_places(here, v)
+            return bool(v) and _elsewhere(here, v)
 
         vid = self._by_nn.get(nn)
         if vid and not other_place(vid):
@@ -159,7 +190,7 @@ class VenueResolver:
         zip_code = normalize_zip(event.get("venue_zip"))
         for cand in self._by_key.get(venue_key(event.get("venue_name")), []):
             v = self._rows.get(cand)
-            if v and distinct_places(here, v):
+            if v and _elsewhere(here, v):
                 continue
             vz = normalize_zip(v.get("zip_code")) if v else None
             if v and not (zip_code and vz and zip_code != vz):
@@ -175,7 +206,7 @@ class VenueResolver:
                     v = self._rows.get(cand)
                     if not v or normalize_address(v["address"]) != na:
                         continue
-                    if distinct_places(here, v):
+                    if _elsewhere(here, v):
                         continue
                     vn = v["normalized_name"]
                     if nn in vn or vn in nn or trigram_similarity(nn, vn) >= NAME_SIM_SAME_ADDRESS:
@@ -188,7 +219,7 @@ class VenueResolver:
                 for dy in (-2, -1, 0, 1, 2):
                     for cand in self._grid.get((cx + dx, cy + dy), []):
                         v = self._rows.get(cand)
-                        if not v or haversine_m(lat, lng, v["lat"], v["lng"]) > NEAR_METERS or distinct_places(here, v):
+                        if not v or haversine_m(lat, lng, v["lat"], v["lng"]) > NEAR_METERS or _elsewhere(here, v):
                             continue
                         sim = trigram_similarity(nn, v["normalized_name"])
                         if sim >= NAME_SIM_NEAR and (best is None or sim > best[0]):

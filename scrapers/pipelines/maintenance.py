@@ -13,6 +13,7 @@ UPDATE events
 SET status = 'expired', updated_at = now()
 WHERE status IN ('active', 'draft')
   AND coalesce(end_date, start_date + interval '3 hours') < now() - interval '6 hours'
+  AND NOT (days_known = 'all' AND sessions[array_length(sessions, 1)] > now())  -- une séance vient encore
 """
 
 # Draft events penalised only because their venue had no coordinates yet: once geocoding
@@ -121,6 +122,61 @@ def mask_stale_events(conn, days: int = STALE_DAYS, max_share: float = STALE_MAX
         conn.commit()
     print(f"[stale] {len(shown)} sorties sur {total} non revues depuis {days} jours masquées "
           f"({n} lignes avec leurs doublons) {by_source}")
+    return n
+
+
+# ─────────────────────────── « complet » (CAT-001, 29/12/2026) ───────────────────────────
+
+# Un état lu il y a plus de 4 jours ne vaut plus rien : la salle a pu remettre des places en vente.
+TICKET_MAX_AGE = 4
+# Le programme officiel du lieu l'emporte sur les revendeurs. À rang égal, deux avis contraires = inconnu.
+# Un doublon ne parle que pour la même séance : la date complète d'une série ne rend pas la série complète.
+TICKET_SHOWN_SQL = """
+WITH lus AS (
+    SELECT c.id, e.source, e.ticket_state AS etat, e.ticket_checked_at AS lu,
+           (e.source LIKE 'venue\\_%%' OR e.source = ANY(%(official)s)) AS officiel
+    FROM events e
+    JOIN events c ON c.id = coalesce(e.canonical_event_id, e.id)
+    WHERE e.ticket_state <> 'unknown'
+      AND e.ticket_checked_at > now() - make_interval(days => %(days)s)
+      AND e.status IN ('active', 'draft')
+      AND coalesce(e.end_date, e.start_date) >= now() - interval '6 hours'
+      AND (e.id = c.id
+           OR ((c.start_date AT TIME ZONE 'Europe/Paris')::date = (e.start_date AT TIME ZONE 'Europe/Paris')::date
+               AND coalesce(c.end_date, c.start_date) - c.start_date < interval '36 hours'))
+), rang AS (
+    SELECT id, bool_or(officiel) AS officiel FROM lus GROUP BY id
+), retenu AS (
+    SELECT l.id, CASE WHEN count(DISTINCT l.etat) = 1 THEN min(l.etat) ELSE 'unknown' END AS etat,
+           max(l.lu) AS lu, (array_agg(l.source ORDER BY l.lu DESC, l.source))[1] AS source
+    FROM lus l JOIN rang r ON r.id = l.id AND l.officiel = r.officiel
+    GROUP BY l.id
+), voulu AS (
+    SELECT c.id, coalesce(r.etat, 'unknown') AS etat,
+           CASE WHEN r.etat = 'sold_out' THEN r.lu END AS lu,
+           CASE WHEN r.etat = 'sold_out' THEN r.source END AS source
+    FROM events c LEFT JOIN retenu r ON r.id = c.id
+    WHERE r.id IS NOT NULL OR c.ticket_shown <> 'unknown'
+)
+UPDATE events c SET ticket_shown = v.etat, ticket_shown_at = v.lu, ticket_shown_source = v.source
+FROM voulu v
+WHERE c.id = v.id
+  AND (c.ticket_shown, c.ticket_shown_at, c.ticket_shown_source) IS DISTINCT FROM (v.etat, v.lu, v.source)
+"""
+
+
+def show_tickets(conn) -> int:
+    """État du billet retenu pour chaque fiche affichée. Après le dédoublonnage."""
+    from pipelines.dedup import SOURCE_PRIORITY, VENUE_SOURCE_PRIORITY
+
+    official = [s for s, p in SOURCE_PRIORITY.items() if p >= VENUE_SOURCE_PRIORITY]
+    with conn.cursor() as cur:
+        cur.execute(TICKET_SHOWN_SQL, {"official": official, "days": TICKET_MAX_AGE})
+        n = cur.rowcount
+        cur.execute("SELECT count(*) FROM events WHERE ticket_shown = 'sold_out' AND status = 'active'")
+        sold_out = cur.fetchone()[0]
+    conn.commit()
+    print(f"[tickets] {n} états mis à jour, {sold_out} sorties complètes")
     return n
 
 

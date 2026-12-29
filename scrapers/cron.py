@@ -6,6 +6,7 @@ Usage:
     python cron.py --source paris_opendata     # one (or several, comma-separated) sources
     python cron.py --all                       # every enabled source
     python cron.py --post                      # geocode, venue links, promote, series, dedup, categories, expiry
+    python cron.py --links                     # booking pages of the ~100 events we recommend
     python cron.py --source dice --dry-run     # fetch + validate only, no database
     python cron.py --list
 
@@ -38,6 +39,7 @@ from sources import GROUPS, SOURCES, select  # noqa: E402
 from utils.http import BudgetExceeded, set_budget  # noqa: E402
 from utils.series import collapse_series  # noqa: E402
 
+SESSIONS_DROP_ALERT = 5  # shows of one source whose session list collapses in one run
 DROP_THRESHOLD = 0.6
 DROP_MIN_PREVIOUS = 20
 SILENT_DAYS = 3
@@ -148,6 +150,8 @@ def run_sources(specs, dry_run: bool = False) -> list:
                 problems.append(f"{name}: key source returned 0 events")
             if previous and previous >= DROP_MIN_PREVIOUS and found < (1 - DROP_THRESHOLD) * previous:
                 problems.append(f"{name}: dropped from {previous} to {found} events (> {DROP_THRESHOLD:.0%})")
+            if stats.get("sessions_dropped", 0) >= SESSIONS_DROP_ALERT:
+                problems.append(f"{name}: {stats['sessions_dropped']} shows lost more than half of their sessions (previous ones kept)")
             if crashed and found == 0:
                 problems.append(f"{name}: crashed ({errors[-1] if errors else '?'})")
 
@@ -206,10 +210,11 @@ def note_known_blocked(known: list) -> None:
 
 
 def run_post() -> list:
-    """Geocode → link venues → promote → series → dedup → stale → categories → artists → expire → purge
+    """Geocode → link venues → promote → series → dedup → tickets → stale → categories → artists → expire → purge
     (→ Meilisearch if MEILI_SYNC=1). Each step isolated; failures reported."""
     from pipelines.artists_backfill import backfill_artists
     from pipelines.dedup import run_dedup
+    from pipelines.facts import show_facts
     from pipelines.ingest import get_db_connection
     from pipelines.maintenance import (
         expire_events,
@@ -218,7 +223,10 @@ def run_post() -> list:
         purge_old_events,
         reclassify_categories,
         reject_collapsed_series,
+        show_tickets,
     )
+    from pipelines.pairs import propose_pairs
+    from pipelines.short_titles import show_short_titles
     from pipelines.venue_links import link_venues
     from utils.geocode import geocode_missing_venues
 
@@ -230,6 +238,10 @@ def run_post() -> list:
         ("promote", lambda: promote_geocoded(conn)),
         ("series", lambda: reject_collapsed_series(conn)),
         ("dedup", lambda: run_dedup(conn)),
+        ("facts", lambda: show_facts(conn)),  # after dedup too: sessions, price terms, nature
+        ("pairs", lambda: propose_pairs(conn)),  # what dedup did not merge: proposed on /admin/controle
+        ("titles", lambda: show_short_titles(conn)),
+        ("tickets", lambda: show_tickets(conn)),  # after dedup: compares the duplicates of a card
         # after dedup (a fresh duplicate keeps its canonical visible), before expire
         ("stale", lambda: mask_stale_events(conn)),
         ("categories", lambda: reclassify_categories(conn)),
@@ -270,12 +282,35 @@ def run_post() -> list:
     return problems
 
 
+def run_links() -> list:
+    """Contrôle des sorties mises en avant, puis état du billet affiché (pipelines/links.py)."""
+    from pipelines.ingest import get_db_connection
+    from pipelines.links import check_links
+    from pipelines.maintenance import show_tickets
+
+    problems = []
+    conn = get_db_connection()
+    for name, step in (("links", lambda: check_links(conn)), ("tickets", lambda: show_tickets(conn))):
+        set_budget(12 * 60)
+        try:
+            step()
+        except Exception as e:
+            problems.append(f"links/{name}: {type(e).__name__}: {e}")
+            traceback.print_exc()
+            conn.rollback()
+        finally:
+            set_budget(None)
+    conn.close()
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Paname Club — scraping cron")
     parser.add_argument("--source", help="source name(s), comma-separated")
     parser.add_argument("--group", choices=GROUPS)
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--post", action="store_true", help="geocode + dedup + expiry + Meilisearch sync")
+    parser.add_argument("--links", action="store_true", help="check the booking pages of the ~100 events we recommend")
     parser.add_argument("--dry-run", action="store_true", help="fetch + validate only (no DB)")
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args()
@@ -295,6 +330,8 @@ def main() -> int:
         problems += run_sources(specs, dry_run=args.dry_run)
     if args.post and not args.dry_run:
         problems += run_post()
+    if args.links and not args.dry_run:
+        problems += run_links()
 
     elapsed = (datetime.now(timezone.utc) - start).total_seconds()
     print(f"\n{'=' * 60}\n  Done in {elapsed:.0f}s")

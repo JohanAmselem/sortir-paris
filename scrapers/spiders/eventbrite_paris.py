@@ -35,6 +35,7 @@ from utils.normalize import (
     in_idf,
     price_from_numbers,
     price_from_offers,
+    ticket_state_from_offers,
 )
 
 SOURCE = "eventbrite"
@@ -152,6 +153,15 @@ def _ticket_price(result: dict) -> dict:
     return price_from_numbers(lo.get("major_value"), hi.get("major_value"))
 
 
+def _ticket_state(result: dict) -> str:
+    ta = result.get("ticket_availability")
+    if not isinstance(ta, dict):
+        return "unknown"
+    if ta.get("is_sold_out") is True:
+        return "sold_out"
+    return "on_sale" if ta.get("has_available_tickets") is True else "unknown"
+
+
 def event_from_result(result: dict, category_slug: Optional[str] = None) -> Optional[dict]:
     """One __SERVER_DATA__ search result → event dict, or None if filtered out."""
     title = result.get("name")
@@ -203,6 +213,7 @@ def event_from_result(result: dict, category_slug: Optional[str] = None) -> Opti
         tags=[x for x in (tags["category"], tags["subcategory"], tags["format"]) if x] + tags["organizer"][:5],
         event_status="cancelled" if result.get("is_cancelled") else "scheduled",
         is_online=False,
+        ticket_state=_ticket_state(result),
     )
 
 
@@ -265,11 +276,12 @@ def parse_detail(html: str) -> dict:
     for obj in iter_events(extract_jsonld(html)):
         return {
             "price": price_from_offers(obj.get("offers")),
+            "ticket_state": ticket_state_from_offers(obj.get("offers")),
             "start": obj.get("startDate"),
             "end": obj.get("endDate"),
             "cancelled": "cancel" in str(obj.get("eventStatus") or "").lower(),
         }
-    return {"price": dict(UNKNOWN_PRICE), "start": None, "end": None, "cancelled": False}
+    return {"price": dict(UNKNOWN_PRICE), "ticket_state": "unknown", "start": None, "end": None, "cancelled": False}
 
 
 def apply_detail(ev: dict, info: dict) -> dict:
@@ -278,6 +290,8 @@ def apply_detail(ev: dict, info: dict) -> dict:
         ev.update({k: info["price"][k] for k in ("price_min", "price_max", "is_free", "price_status")})
     if info["cancelled"]:
         ev["event_status"] = "cancelled"
+    if info.get("ticket_state", "unknown") != "unknown" and ev.get("ticket_state", "unknown") == "unknown":
+        ev["ticket_state"] = info["ticket_state"]
     if info["start"] and not ev["time_known"]:
         from utils.dates import normalize_when
 

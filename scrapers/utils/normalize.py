@@ -389,6 +389,32 @@ def price_from_offers(offers) -> dict:
     return price_from_numbers(min(allv) / 100, max(allv) / 100)
 
 
+# État du billet (CAT-001) : ce que la source publie, jamais une déduction. « unknown » n'est
+# jamais lu comme « en vente ». Discontinued, OutOfStock et les valeurs maison (« GOOD »)
+# restent inconnus : mieux vaut se taire que dire « complet » à tort.
+TICKET_STATES = ("sold_out", "on_sale", "unknown")
+_ON_SALE = {"instock", "limitedavailability", "onlineonly", "instoreonly", "presale", "preorder"}
+
+
+def ticket_state(availability) -> str:
+    """schema.org availability (URL or bare word) → 'sold_out' | 'on_sale' | 'unknown'."""
+    word = re.split(r"[/#]", str(availability or "").strip().rstrip("/"))[-1].lower()
+    return "sold_out" if word == "soldout" else "on_sale" if word in _ON_SALE else "unknown"
+
+
+def ticket_state_from_offers(offers) -> str:
+    """Une offre encore en vente suffit : la séance n'est « complète » que si toutes le disent."""
+    offers = [o for o in (offers if isinstance(offers, list) else [offers]) if isinstance(o, dict)]
+    states = []
+    for o in offers:
+        inner = o.get("offers")
+        states.append(ticket_state_from_offers(inner) if inner and not o.get("availability")
+                      else ticket_state(o.get("availability")))
+    if "on_sale" in states:
+        return "on_sale"
+    return "sold_out" if states and set(states) == {"sold_out"} else "unknown"
+
+
 # ─────────────────────────────── categories ───────────────────────────────
 
 VALID_CATEGORIES = (
@@ -532,6 +558,34 @@ def title_category_override(title: Optional[str], current: Optional[str]) -> Opt
     if _SOIREE_RE.search(t) and current in _OVERRIDABLE:
         return "soirees"
     return None
+
+
+# Humour rangé en « concerts » par une salle mixte (CAT-006). « yes » : la source le dit sans détour.
+_HUMOUR_TAG = re.compile(r"^(humour|stand[ -]?up|one[ -](wo)?m[ae]n[ -]show|comedy|humoriste|cafe[ -]theatre)$")
+_HUMOUR_TITLE = re.compile(r"\b(stand[ -]?up|one[ -](wo)?m[ae]n[ -]show|comedy club|humoristes?|festival d'humour)\b")
+_HUMOUR_TEXT = re.compile(
+    r"\bone[ -](wo)?m[ae]n[ -]show\b|\b(est|en tant qu'|jeune|l'|cet(te)?) ?(un |une )?humoriste\b"
+    r"|\b(spectacle|soiree|plateau|scene) (de |d')?(stand[ -]?up|humour)\b|\bstand[ -]?up (qui|comedy|corrosif|drole)\b|\ble stand[ -]?up\b"
+)
+_HUMOUR_HINT = re.compile(r"\b(humour|humoristique|humoristes?|stand[ -]?up|sketchs?)\b")
+_MUSIC_TEXT = re.compile(
+    r"\b(album|albums|ep|single|chanteur|chanteuse|chansons?|musiciens?|musiciennes?|guitare|groupe|tournee musicale|dj|rappeur|rappeuse|"
+    r"melodies?|morceaux|feat|orchestres?|quartet|trio|concerts?|recital|piano|pianiste|jazz|rap|hip-hop|baroque|symphoni\w+|"
+    r"(auteure?-)?compositeurs?|(auteure?-)?compositrices?)\b"
+)
+
+
+def humour_state(title: Optional[str], text: Optional[str], tags: Iterable[str] = ()) -> str:
+    """"yes" : humour écrit par la source ; "doubt" : mêlé à de la musique ; "no"."""
+    t = _fold(title)
+    if _HUMOUR_TITLE.search(t):
+        return "yes"
+    body = _fold(text)
+    if any(_HUMOUR_TAG.match(_fold(x)) for x in tags or ()):
+        return "doubt" if _MUSIC_TEXT.search(body) else "yes"
+    if _HUMOUR_TEXT.search(body):
+        return "doubt" if _MUSIC_TEXT.search(body) else "yes"
+    return "doubt" if _HUMOUR_HINT.search(body) and not _MUSIC_TEXT.search(body) else "no"
 
 
 _KW_RES = {

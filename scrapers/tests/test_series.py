@@ -29,10 +29,12 @@ def test_collapse_same_title_same_venue():
     assert next(e for e in again if is_series_id(e["source_id"]))["source_id"] == s["source_id"]
 
 
-def test_times_differ_or_unknown_means_time_unknown():
+def test_times_may_differ_but_must_all_be_known():
     sessions = [ev(i, 10 + i, hour=15 if i % 2 else 20) for i in range(4)]
     s = collapse_series(sessions, "x")[0]
-    assert s["time_known"] is False
+    assert s["time_known"] is True and s["sessions"] == [e["start_date"] for e in sessions]
+    sessions[2]["time_known"] = False
+    assert collapse_series(sessions, "x")[0]["time_known"] is False
 
 
 def test_fewer_than_four_sessions_untouched_and_titles_with_dates_grouped():

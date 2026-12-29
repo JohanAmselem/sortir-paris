@@ -171,6 +171,7 @@ def canonical_rank(row: dict) -> tuple:
     created_ts = created.timestamp() if isinstance(created, datetime) else 0
     return (
         1 if row.get("status") == "active" else 0,
+        1 if row.get("corrected") else 0,  # corrigée à la main (CAT-009) : c'est elle qu'on montre
         0 if attach_only(row) else 1,
         source_priority(row.get("source", "")),
         int(_price_known(row)) + int(_has_image(row)),  # « prix connu et image »
@@ -480,9 +481,12 @@ def is_duplicate(a: dict, b: dict) -> bool:
 
 def conflict(a: dict, b: dict) -> bool:
     """Deux lignes qui ne peuvent pas être dans le même groupe :
+    - deux séances distinctes, dit à la main (catalog_pairs, CAT-005) ;
     - une même source et des titres non équivalents (deux spectacles qu'une ligne au
       titre long, « PACK DUO : Luther + Rounhaa », relierait) ;
     - deux sorties d'un même jour aux heures connues et à plus de 45 min d'écart."""
+    if str(b.get("id")) in (a.get("apart") or ()):
+        return True
     if a.get("source") == b.get("source") and not (
             same_source_duplicate(a, b) or titles_equivalent(a, b, inclusion=same_venue(a, b))):
         return True
@@ -558,14 +562,14 @@ def group_rank(row: dict, members: List[dict], has_range: Optional[bool] = None)
     if has_range is None:
         has_range = any(not single_day(m) for m in members)
     r = canonical_rank(row)
-    return r[:2] + (int(not single_day(row)) if has_range else 1,) + r[2:]
+    return r[:3] + (int(not single_day(row)) if has_range else 1,) + r[3:]
 
 
 def canonical_pool(members: List[dict]) -> List[dict]:
     """Les lignes qui peuvent être la fiche affichée d'un groupe : jamais une ligne « à
     rattacher seulement » s'il y en a une autre ; seulement les séries quand une source a
     des séances à plusieurs dates dans le groupe."""
-    pool = [r for r in members if not attach_only(r)] or list(members)
+    pool = [r for r in members if not attach_only(r) or r.get("corrected")] or list(members)
     days_per_source = defaultdict(set)
     for r in pool:
         if single_day(r):
@@ -803,7 +807,10 @@ SELECT e.id, e.source, e.title, e.start_date, e.end_date, e.status,
        COALESCE(c.lat, v.lat) AS lat, COALESCE(c.lng, v.lng) AS lng,
        COALESCE(c.name, v.name) AS venue_name, v.name AS venue_own_name,
        COALESCE(c.zip_code, v.zip_code) AS zip_code,
-       e.time_known
+       e.time_known,
+       EXISTS (SELECT 1 FROM catalog_corrections k WHERE k.event_id = e.id AND k.lifted_at IS NULL) AS corrected,
+       (SELECT array_agg((CASE WHEN p.a = e.id THEN p.b ELSE p.a END)::text) FROM catalog_pairs p
+        WHERE p.kind = 'event' AND p.decision = 'two' AND e.id IN (p.a, p.b)) AS apart
 FROM events e
 JOIN venues v ON v.id = e.venue_id
 LEFT JOIN venues c ON c.id = v.canonical_venue_id

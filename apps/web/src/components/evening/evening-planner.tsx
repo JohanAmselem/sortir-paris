@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronRight, Loader2, LocateFixed, RefreshCw } from 'lucide-react'
 import { EventCard } from '@/components/events/event-card'
-import { PollButton } from '@/components/events/poll-button'
+import { ProposeButton } from '@/components/events/propose-button'
 import {
   BACK_TIMES,
   BUDGETS,
@@ -28,6 +28,7 @@ import { formatHour } from '@/lib/agenda-view'
 import { track } from '@/lib/analytics'
 import { useNearMe } from '@/lib/use-near-me'
 import { cn } from '@/lib/utils'
+import { proposeItem } from '@/lib/propose'
 import type { EveningResponse, EveningUnlock } from '@/lib/api-v2/contract'
 
 type When = 'tonight' | 'tomorrow'
@@ -257,7 +258,7 @@ export function EveningPlanner() {
                   </li>
                 ))}
               </ul>
-              {found.shown.length > 1 && <PollButton key={found.shown.map((c) => c.event.id).join()} eventIds={found.shown.map((c) => c.event.id)} className="mt-6" />}
+              {found.shown.length > 1 && <ProposeButton key={found.shown.map((c) => c.event.id).join()} items={found.shown.map((c) => proposeItem(c.event, new Date(found.at)))} tone="accent" className="mt-6" />}
               <p className="t-small mt-4 text-text-muted">
                 Trajets estimés depuis {found.from}, {MARGIN_MIN} minutes d’avance comprises. ≈ : une estimation. « Durée habituelle » : l’organisateur ne donne pas l’heure de fin.
               </p>

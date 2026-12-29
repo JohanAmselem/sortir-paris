@@ -1,7 +1,7 @@
 'use client'
 
-import { useState } from 'react'
 import { CalendarDays } from 'lucide-react'
+import { useDayChoice } from './day-choice'
 import { Fact } from './fact'
 import { googleCalendarUrl, type CalendarEntry } from '@/lib/google-calendar'
 import type { RunView } from '@/lib/events/sessions'
@@ -9,10 +9,9 @@ import { cn } from '@/lib/utils'
 
 /** « Quand » d'une sortie à plusieurs dates : la prochaine, puis « Choisis ton jour » (FIC-002). */
 export function RunDays({ run, minutes, calendar }: { run: RunView; minutes: number; calendar: CalendarEntry }) {
-  const [picked, setPicked] = useState(0)
+  const { picked, pick, at } = useDayChoice()
   const day = run.days[picked]
   const primary = picked === 0 || !day ? run.primary : `${day.long.charAt(0).toUpperCase()}${day.long.slice(1)}, ${day.hours}`
-  const at = picked === 0 ? run.next : (day?.starts[0] ?? run.next)
   return (
     <>
       <Fact icon={<CalendarDays className="h-5 w-5" aria-hidden />} term="Quand" primary={primary} secondary={run.secondary} live>
@@ -32,7 +31,7 @@ export function RunDays({ run, minutes, calendar }: { run: RunView; minutes: num
                 type="button"
                 aria-pressed={i === picked}
                 aria-label={`${d.long}, ${d.hours}`}
-                onClick={() => setPicked(i)}
+                onClick={() => pick(i)}
                 className={cn(
                   't-small min-w-14 shrink-0 rounded-2xl border px-3 py-2 text-center transition-colors',
                   i === picked ? 'border-ink bg-ink text-paper' : 'border-border-strong text-ink hover:border-ink'

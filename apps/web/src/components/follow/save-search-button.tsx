@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { BellPlus, BellRing, Loader2 } from 'lucide-react'
 import { track } from '@/lib/analytics'
+import { loginUrlForSearch } from '@/lib/pending-follow'
 
 /** « M'alerter des nouveautés » : suit la recherche affichée dans l'Agenda. */
 export function SaveSearchButton({ params, label }: { params: string; label: string }) {
@@ -16,7 +17,7 @@ export function SaveSearchButton({ params, label }: { params: string; label: str
     try {
       const res = await fetch('/api/v2/searches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ params }) })
       if (res.status === 401) {
-        window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname + window.location.search)
+        window.location.href = loginUrlForSearch(window.location.pathname + window.location.search)
         return
       }
       const data = (await res.json().catch(() => ({}))) as { error?: string }

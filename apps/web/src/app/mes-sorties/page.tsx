@@ -4,6 +4,7 @@ import { BellRing, ChevronRight, Mic2, Plus, Settings } from 'lucide-react'
 import { DataUnavailable, EmptyState } from '@/components/events/blocks'
 import { OutingTicket } from '@/components/events/ticket'
 import { EventImage } from '@/components/ui/event-image'
+import { LocalOutings } from './local-outings'
 import { getSessionUser } from '@/lib/member/api'
 import { getAttendingEvents, getSavedEvents } from '@/lib/member/member'
 import { getFollowFeed, type FollowFeed } from '@/lib/member/follows'
@@ -51,6 +52,7 @@ export default async function MesSortiesPage({ searchParams }: Props) {
       <div className="mx-auto max-w-3xl px-4 pb-10 pt-6 md:pt-10">
         <h1 className="t-display text-ink">Mes sorties</h1>
         <p className="t-body mt-2 text-text-secondary">Les sorties que tu gardes et celles où tu vas, rangées par date, avec les nouvelles dates de tes artistes.</p>
+        <LocalOutings nowIso={now.toISOString()} />
         <LoginLine className="mt-6" />
         <div className="mt-8 grid gap-3 sm:grid-cols-2">
           <Link href="/agenda" className="t-body flex min-h-14 items-center justify-between rounded-2xl border border-border bg-surface px-4 font-semibold text-ink hover:border-border-strong">
@@ -126,7 +128,7 @@ export default async function MesSortiesPage({ searchParams }: Props) {
             { href: '/agenda', label: 'L’agenda' },
           ]}
         >
-          Touche « Garder » ou « J’y vais » sur une sortie : elle arrive ici, rangée par date.
+          Touche « Garder » sur une sortie : elle arrive ici, rangée par date.
         </EmptyState>
       ) : (
         groups.map((g) => (

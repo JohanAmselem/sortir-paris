@@ -1,8 +1,8 @@
 /** « On y va ? » : un lien à partager, des réponses sans compte. */
 import 'server-only'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
-import { db, eventInviteReplies, eventInvites, events, users } from '@sortir/db'
+import { db, eventInviteReplies, eventInvites, eventPolls, events, users } from '@sortir/db'
 import { effectiveEndSql } from '@/lib/events/query'
 import { getCardsByIds } from '@/lib/member/member'
 import { formatLongDay, formatTime, isLongRun } from '@/lib/paris-time'
@@ -12,6 +12,30 @@ import type { InviteAnswer, InviteReply, InviteResponse, InvitesResponse } from 
 
 export const MAX_REPLIES = 60
 export const isInviteToken = (t: string) => /^[A-Za-z0-9_-]{12,40}$/.test(t)
+
+/** Qui propose : un membre, ou un appareil sans compte (PAR-003). */
+export type LinkHost = { userId: string; device?: undefined } | { userId?: undefined; device: string }
+
+/** Sans compte : dix liens par appareil et par jour. */
+export const DEVICE_LINKS_PER_DAY = 10
+
+/** Le numéro tiré au hasard dans le navigateur n'est jamais gardé tel quel. */
+export const deviceHash = (key: string) => createHash('sha256').update(key).digest('hex')
+
+export async function deviceLinksToday(device: string): Promise<number> {
+  const [row] = await db.execute<{ n: number }>(sql`
+    select (select count(*) from ${eventInvites} where device_key = ${device} and created_at > now() - interval '1 day')::int
+      + (select count(*) from ${eventPolls} where device_key = ${device} and created_at > now() - interval '1 day')::int as n`)
+  return Number(row?.n ?? 0)
+}
+
+/** Le prénom affiché : celui du compte ; sans compte, « Un ami ». */
+export async function hostNameOf(host: LinkHost, name: string | null): Promise<string> {
+  if (!host.userId) return 'Un ami'
+  if (name) return name
+  const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, host.userId)).limit(1)
+  return cleanName(u?.name?.split(/\s+/)[0]) ?? 'Un ami'
+}
 
 /** Un prénom : une ligne, sans adresse web, 40 signes au plus. */
 export function cleanName(raw: string | null | undefined): string | null {
@@ -40,14 +64,13 @@ async function repliesOf(ids: string[]): Promise<Map<string, InviteReply[]>> {
   return out
 }
 
-export async function createInvite(userId: string, event: CardEvent, name: string | null): Promise<InviteResponse> {
-  const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId)).limit(1)
-  const hostName = name ?? cleanName(u?.name?.split(/\s+/)[0]) ?? 'Un ami'
+export async function createInvite(host: LinkHost, event: CardEvent, name: string | null): Promise<InviteResponse> {
+  const hostName = await hostNameOf(host, name)
   const [row] = await db
     .insert(eventInvites)
-    .values({ token: randomBytes(12).toString('base64url'), eventId: event.id, userId, hostName })
+    .values({ token: randomBytes(12).toString('base64url'), eventId: event.id, userId: host.userId ?? null, deviceKey: host.device ?? null, hostName })
     // Le même lien si on redemande : les réponses déjà reçues restent.
-    .onConflictDoUpdate({ target: [eventInvites.userId, eventInvites.eventId], set: name ? { hostName: name } : { hostName: sql`${eventInvites.hostName}` } })
+    .onConflictDoUpdate({ target: [host.userId ? eventInvites.userId : eventInvites.deviceKey, eventInvites.eventId], set: name && host.userId ? { hostName: name } : { hostName: sql`${eventInvites.hostName}` } })
     .returning()
   const replies = (await repliesOf([row.id])).get(row.id) ?? []
   const url = inviteUrl(row.token)

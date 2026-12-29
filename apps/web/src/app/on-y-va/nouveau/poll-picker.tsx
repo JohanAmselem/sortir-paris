@@ -1,9 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { PollButton } from '@/components/events/poll-button'
+import { ProposeButton } from '@/components/events/propose-button'
 import { Check } from 'lucide-react'
 import { spacedHours } from '@/lib/agenda-view'
+import { proposeItem } from '@/lib/propose'
 import { formatWhen } from '@/lib/paris-time'
 import type { CardEvent } from '@/lib/events/types'
 import { cn } from '@/lib/utils'
@@ -35,7 +36,7 @@ export function PollPicker({ events, nowIso }: { events: CardEvent[]; nowIso: st
         })}
       </ul>
       <div className="sticky bottom-20 mt-5 md:bottom-4">
-        <PollButton eventIds={picked} disabled={picked.length < 2} />
+        <ProposeButton key={picked.join()} items={events.filter((e) => picked.includes(e.id)).map((e) => proposeItem(e, now))} disabled={picked.length < 2} tone="accent" />
       </div>
     </>
   )

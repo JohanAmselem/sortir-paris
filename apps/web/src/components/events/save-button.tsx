@@ -17,7 +17,7 @@ interface SaveButtonProps {
   appearance?: 'overlay' | 'plain' | 'square' | 'button'
 }
 
-/** « Garder » : la sortie rejoint Mes sorties. Bascule optimiste, message en cas d'échec. */
+/** « Garder » : la sortie rejoint Mes sorties, sur le compte ou, sans compte, sur cet appareil (MES-001). */
 export function SaveButton({ eventId, initialSaved, className, appearance = 'overlay' }: SaveButtonProps) {
   const known = useSavedIds()
   const [local, setLocal] = useState<boolean | null>(initialSaved ?? null)
@@ -29,6 +29,13 @@ export function SaveButton({ eventId, initialSaved, className, appearance = 'ove
     e.preventDefault()
     e.stopPropagation()
     const previous = saved
+    const here = () => {
+      const ok = known.keepHere(eventId, !previous)
+      setLocal(ok ? !previous : previous)
+      setError(!ok)
+      if (ok && !previous) track('save', { from: appearance, account: false })
+    }
+    if (known.member === false) return here()
     setLocal(!previous)
     setError(false)
     startTransition(async () => {
@@ -39,8 +46,7 @@ export function SaveButton({ eventId, initialSaved, className, appearance = 'ove
           body: JSON.stringify({ eventId, saved: !previous }),
         })
         if (res.status === 401) {
-          setLocal(previous)
-          window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname + window.location.search)
+          here()
           return
         }
         if (!res.ok) throw new Error(String(res.status))

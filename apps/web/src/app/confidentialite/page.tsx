@@ -47,7 +47,8 @@ const DATA = [
   },
   {
     what: 'Invitations « On y va ? »',
-    detail: 'La sortie, ton prénom, et le prénom et la réponse de tes amis. Toute personne qui a le lien peut les voir.',
+    detail:
+      'La sortie, ton prénom si tu as un compte, et le prénom et la réponse de tes amis. Toute personne qui a le lien peut les voir. Sans compte, on garde aussi l’empreinte d’un numéro tiré au hasard dans ton navigateur, seulement pour limiter le nombre de liens par jour.',
   },
   { what: 'Recherches suivies', detail: 'Les mots et les filtres des recherches pour lesquelles tu demandes une alerte.' },
   { what: '« Tu y es allé ? »', detail: 'Ta réponse pour une sortie passée, si tu la donnes. Personne d’autre ne la voit.' },
@@ -116,7 +117,8 @@ export default function ConfidentialitePage() {
             ))}
           </dl>
           <p>
-            Sans compte, les goûts que tu choisis sont aussi gardés dans ton navigateur (stockage local), pour afficher « Pour toi ».
+            Sans compte, les goûts que tu choisis et les sorties que tu gardes restent dans ton navigateur (stockage local), pour afficher
+            « Pour toi » et « Mes sorties ». Si tu te connectes, ces sorties rejoignent ton compte et sont effacées du navigateur.
           </p>
         </Section>
 

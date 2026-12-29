@@ -10,15 +10,15 @@ export const eventPolls = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     token: text('token').notNull().unique(),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Membre, ou appareil sans compte (sql/0019) : jamais les deux. */
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    deviceKey: text('device_key'),
     hostName: text('host_name').notNull(),
     /** Sorted event ids: asking again for the same outings returns the same link. */
     eventsKey: text('events_key').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [unique().on(t.userId, t.eventsKey)]
+  (t) => [unique().on(t.userId, t.eventsKey), unique('event_polls_device_events_key').on(t.deviceKey, t.eventsKey)]
 )
 
 export const eventPollOptions = pgTable(
@@ -31,6 +31,8 @@ export const eventPollOptions = pgTable(
       .notNull()
       .references(() => events.id, { onDelete: 'cascade' }),
     position: smallint('position').notNull(),
+    /** La séance proposée, quand la sortie se joue plusieurs jours (sql/0019). */
+    sessionAt: timestamp('session_at', { withTimezone: true }),
   },
   (t) => [primaryKey({ columns: [t.pollId, t.eventId] }), index('idx_event_poll_options_event').on(t.eventId)]
 )

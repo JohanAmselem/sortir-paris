@@ -12,6 +12,7 @@ import type {
   DeadlinesResponse,
   ForYouResponse,
   InviteResponse,
+  PollResponse,
   InvitesResponse,
   LetterResponse,
   SoonResponse,
@@ -28,7 +29,7 @@ import type {
 import { api, ApiError, errorMessage } from './api'
 import { showToast } from './toast'
 import { useSession } from './auth'
-import { firstTime, saveLocalTastes, toggleLocalSave, useLocalState } from './local-store'
+import { deviceKey, firstTime, saveLocalTastes, toggleLocalSave, useLocalState } from './local-store'
 import { pushRegistered } from './push'
 import { track } from './analytics'
 import type {
@@ -254,7 +255,11 @@ export const useInvites = () => {
 export function useCreateInvite() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (eventId: string) => api<InviteResponse>('/api/v2/invites', { method: 'POST', body: { eventId } }),
+    /** `at` : la séance choisie, quand la sortie se joue plusieurs jours. */
+    mutationFn: ({ eventId, at }: { eventId: string; at?: string }): Promise<{ message: string }> =>
+      at
+        ? api<PollResponse>('/api/v2/polls', { method: 'POST', body: { eventIds: [eventId], dates: { [eventId]: at }, device: deviceKey() } })
+        : api<InviteResponse>('/api/v2/invites', { method: 'POST', body: { eventId, device: deviceKey() } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['invites'] }),
     onError: (err) => showToast(errorMessage(err)),
   })

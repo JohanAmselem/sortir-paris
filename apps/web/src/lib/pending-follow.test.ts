@@ -3,6 +3,8 @@ import {
   ACTIVATED_COOKIE,
   PENDING_FOLLOW_COOKIE,
   encodeCookieJson,
+  loginIntent,
+  loginUrlForSearch,
   loginUrlForPending,
   parseActivated,
   pendingFollowCookie,
@@ -97,5 +99,21 @@ describe('return path', () => {
 
   it('builds the login URL', () => {
     expect(loginUrlForPending('/alertes-concerts')).toBe('/login?next=' + encodeURIComponent('/alertes-concerts?activated=1'))
+  })
+})
+
+describe('la connexion rappelle ce qu’on faisait (MES-002)', () => {
+  const cookie = encodeCookieJson({ kind: 'artist', term: 'nina azoulai', label: 'Nina Azoulai' })
+  it('depuis « Suivre » sur une fiche', () => {
+    expect(loginIntent(cookie, '/evenements/x?activated=1')).toEqual({ title: 'Suivre Nina Azoulai', text: 'Connecte-toi : on active l’alerte, puis tu reviens sur sa fiche.' })
+  })
+  it('ouverte seule, elle ne change pas, même avec un ancien cookie', () => {
+    expect(loginIntent(undefined, '/')).toBeNull()
+    expect(loginIntent(cookie, '/mes-sorties')).toBeNull()
+    expect(loginIntent('%7Boups', '/evenements/x?activated=1')).toBeNull()
+  })
+  it('depuis « M’alerter » sur une recherche', () => {
+    expect(loginUrlForSearch('/agenda?q=jazz')).toBe('/login?next=%2Fagenda%3Fq%3Djazz&pour=recherche')
+    expect(loginIntent(undefined, '/agenda?q=jazz', 'recherche')?.title).toBe('M’alerter des nouveautés')
   })
 })

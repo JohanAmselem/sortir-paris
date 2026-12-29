@@ -103,7 +103,6 @@ export default function EventScreen() {
   useStatusBar('light')
   const { slug } = useLocalSearchParams<{ slug: string }>()
   const insets = useSafeAreaInsets()
-  const session = useSession()
   const q = useEvent(slug)
   const ev = q.data?.event
   const invite = useCreateInvite()
@@ -194,9 +193,9 @@ export default function EventScreen() {
   const nextOpen = soldOut ? data.otherDates.find((d) => !d.soldOut && new Date(d.startDate) > now) : undefined
 
   const onInvite = () => {
-    if (!session) return router.push({ pathname: '/connexion', params: { raison: 'inviter' } })
     if (invite.isPending) return
-    invite.mutate(ev.id, { onSuccess: (r) => void shareInvite(r.message) })
+    // Sans compte aussi (PAR-003).
+    invite.mutate({ eventId: ev.id, at: chosen }, { onSuccess: (r) => void shareInvite(r.message) })
   }
   const onCalendar = async () => {
     // Heure inconnue ou longue série : journée entière (le jour même pour une expo en cours).

@@ -2,16 +2,23 @@
 import 'server-only'
 import { randomBytes } from 'node:crypto'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
-import { db, eventPollOptions, eventPollReplies, eventPolls, events, users } from '@sortir/db'
+import { db, eventPollOptions, eventPollReplies, eventPolls, events } from '@sortir/db'
 import { effectiveEndSql } from '@/lib/events/query'
-import { MAX_REPLIES, cleanName, isInviteToken, type ReplyResult } from '@/lib/invites'
+import { MAX_REPLIES, hostNameOf, inviteMessage, isInviteToken, type LinkHost, type ReplyResult } from '@/lib/invites'
 import { getCardsByIds } from '@/lib/member/member'
 import { formatLongDay, formatTime, isLongRun } from '@/lib/paris-time'
 import { absoluteUrl } from '@/lib/site'
 import type { CardEvent } from '@/lib/events/types'
 import type { InviteAnswer, PollReply, PollResponse } from '@/lib/api-v2/contract'
 
+/** La sortie, à la séance proposée : une date précise plutôt que toute la période. */
+export function atSession(card: CardEvent, at: Date | null, minutes: number | null): CardEvent {
+  if (!at) return card
+  return { ...card, startDate: at.toISOString(), endDate: minutes ? new Date(at.getTime() + minutes * 60_000).toISOString() : null, timeKnown: true }
+}
+
 export function pollMessage(list: CardEvent[], url: string, now = new Date()): string {
+  if (list.length === 1) return inviteMessage(list[0], url, now)
   const lines = list.map((e, i) => {
     const start = new Date(e.startDate)
     const when = isLongRun(e) ? null : `${formatLongDay(start, now)}${e.timeKnown ? ` à ${formatTime(start)}` : ''}`
@@ -27,7 +34,12 @@ async function fill(rows: PollRow[]): Promise<PollResponse[]> {
   if (!rows.length) return []
   const ids = rows.map((r) => r.id)
   const [options, replies] = await Promise.all([
-    db.select().from(eventPollOptions).where(inArray(eventPollOptions.pollId, ids)).orderBy(asc(eventPollOptions.position)),
+    db
+      .select({ pollId: eventPollOptions.pollId, eventId: eventPollOptions.eventId, sessionAt: eventPollOptions.sessionAt, minutes: events.sessionMinutes })
+      .from(eventPollOptions)
+      .innerJoin(events, eq(events.id, eventPollOptions.eventId))
+      .where(inArray(eventPollOptions.pollId, ids))
+      .orderBy(asc(eventPollOptions.position)),
     db
       .select({ pollId: eventPollReplies.pollId, name: eventPollReplies.name, answers: eventPollReplies.answers })
       .from(eventPollReplies)
@@ -37,7 +49,7 @@ async function fill(rows: PollRow[]): Promise<PollResponse[]> {
   ])
   const cards = new Map((await getCardsByIds([...new Set(options.map((o) => o.eventId))])).map((c) => [c.id, c]))
   return rows.map((r) => {
-    const list = options.flatMap((o) => (o.pollId === r.id && cards.has(o.eventId) ? [cards.get(o.eventId)!] : []))
+    const list = options.flatMap((o) => (o.pollId === r.id && cards.has(o.eventId) ? [atSession(cards.get(o.eventId)!, o.sessionAt, o.minutes)] : []))
     const url = absoluteUrl(`/on-y-va/${r.token}`)
     return {
       token: r.token,
@@ -50,23 +62,37 @@ async function fill(rows: PollRow[]): Promise<PollResponse[]> {
   })
 }
 
-export async function createPoll(userId: string, list: CardEvent[], name: string | null): Promise<PollResponse> {
-  const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId)).limit(1)
-  const hostName = name ?? cleanName(u?.name?.split(/\s+/)[0]) ?? 'Un ami'
+/** Les séances demandées, seulement si la source les a vraiment annoncées. */
+async function knownSessions(list: CardEvent[], dates: Record<string, string>): Promise<Map<string, Date>> {
+  const asked = list.filter((e) => dates[e.id])
+  if (!asked.length) return new Map()
+  const rows = await db.select({ id: events.id, sessions: events.sessions }).from(events).where(inArray(events.id, asked.map((e) => e.id)))
+  return new Map(
+    rows.flatMap((r) => {
+      const at = new Date(dates[r.id])
+      return (r.sessions ?? []).some((s) => new Date(s).getTime() === at.getTime()) ? [[r.id, at] as const] : []
+    })
+  )
+}
+
+export async function createPoll(host: LinkHost, list: CardEvent[], name: string | null, dates: Record<string, string> = {}): Promise<PollResponse> {
+  const sessions = await knownSessions(list, dates)
+  const hostName = await hostNameOf(host, name)
   const eventsKey = list
-    .map((e) => e.id)
+    // Un autre soir, c'est une autre question : un autre lien.
+    .map((e) => (sessions.has(e.id) ? `${e.id}@${Math.round(sessions.get(e.id)!.getTime() / 60_000)}` : e.id))
     .sort()
     .join(',')
   const row = await db.transaction(async (tx) => {
     const [poll] = await tx
       .insert(eventPolls)
-      .values({ token: randomBytes(12).toString('base64url'), userId, hostName, eventsKey })
+      .values({ token: randomBytes(12).toString('base64url'), userId: host.userId ?? null, deviceKey: host.device ?? null, hostName, eventsKey })
       // Le même lien si on redemande les mêmes sorties : les réponses déjà reçues restent.
-      .onConflictDoUpdate({ target: [eventPolls.userId, eventPolls.eventsKey], set: name ? { hostName: name } : { hostName: sql`${eventPolls.hostName}` } })
+      .onConflictDoUpdate({ target: [host.userId ? eventPolls.userId : eventPolls.deviceKey, eventPolls.eventsKey], set: name && host.userId ? { hostName: name } : { hostName: sql`${eventPolls.hostName}` } })
       .returning({ id: eventPolls.id, token: eventPolls.token, hostName: eventPolls.hostName })
     await tx
       .insert(eventPollOptions)
-      .values(list.map((e, position) => ({ pollId: poll.id, eventId: e.id, position })))
+      .values(list.map((e, position) => ({ pollId: poll.id, eventId: e.id, position, sessionAt: sessions.get(e.id) ?? null })))
       .onConflictDoNothing()
     return poll
   })
@@ -82,7 +108,7 @@ export async function listPolls(userId: string): Promise<PollResponse[]> {
       and(
         eq(eventPolls.userId, userId),
         sql`exists (select 1 from ${eventPollOptions} join ${events} on ${events.id} = ${eventPollOptions.eventId}
-          where ${eventPollOptions.pollId} = ${eventPolls.id} and ${effectiveEndSql} >= now())`
+          where ${eventPollOptions.pollId} = ${eventPolls.id} and coalesce(${eventPollOptions.sessionAt} + interval '3 hours', ${effectiveEndSql}) >= now())`
       )
     )
     .orderBy(sql`${eventPolls.createdAt} desc`)
@@ -121,7 +147,7 @@ export async function purgeOldPolls(): Promise<number> {
     .delete(eventPolls)
     .where(
       sql`${eventPolls.createdAt} < now() - interval '1 day' and not exists (select 1 from event_poll_options o join ${events} on ${events.id} = o.event_id
-        where o.poll_id = ${eventPolls.id} and ${effectiveEndSql} >= now() - interval '30 days')`
+        where o.poll_id = ${eventPolls.id} and coalesce(o.session_at, ${effectiveEndSql}) >= now() - interval '30 days')`
     )
     .returning({ id: eventPolls.id })
   return rows.length

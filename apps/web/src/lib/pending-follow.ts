@@ -60,6 +60,30 @@ export function loginUrlForPending(returnTo: string): string {
   return '/login?next=' + encodeURIComponent(withActivatedParam(returnTo))
 }
 
+/** Marks a login opened from « M'alerter » on a search (nothing is pending: the visitor taps it again). */
+export const LOGIN_FOR_SEARCH = 'recherche'
+
+/** « M'alerter » sur une recherche : la connexion dit pourquoi, puis ramène à la recherche (MES-002). */
+export function loginUrlForSearch(returnTo: string): string {
+  return `/login?next=${encodeURIComponent(safeNext(returnTo, '/agenda'))}&pour=${LOGIN_FOR_SEARCH}`
+}
+
+/**
+ * Ce qu'on était en train de faire (MES-002) : « Suivre Nina Azoulai ». `null` quand la page est
+ * ouverte seule, ou quand le cookie est d'une autre visite (l'adresse de retour ne le confirme pas).
+ */
+export function loginIntent(rawCookie: string | null | undefined, next: string, purpose?: string): { title: string; text: string } | null {
+  if (purpose === LOGIN_FOR_SEARCH) return { title: 'M’alerter des nouveautés', text: 'Connecte-toi, puis tu reviens sur ta recherche pour activer l’alerte.' }
+  const back = new URL(safeNext(next), 'https://x.invalid')
+  if (back.searchParams.get(ACTIVATED_PARAM) !== '1') return null
+  const v = decodeCookieJson(rawCookie) as { kind?: unknown; label?: unknown } | null
+  if (!v || typeof v !== 'object' || (v.kind !== 'artist' && v.kind !== 'venue') || typeof v.label !== 'string') return null
+  const label = v.label.replace(/\s+/g, ' ').trim().slice(0, 160)
+  if (!label) return null
+  const where = back.pathname.startsWith('/evenements/') ? 'sur sa fiche' : back.pathname.startsWith('/lieux/') ? 'sur sa page' : 'où tu étais'
+  return { title: `Suivre ${label}`, text: `Connecte-toi : on active l’alerte, puis tu reviens ${where}.` }
+}
+
 /** `document.cookie` assignment for a pending follow. */
 export function pendingFollowCookie(p: PendingFollow, secure: boolean): string {
   const value = encodeCookieJson({ ...p, label: p.label.replace(/\s+/g, ' ').trim().slice(0, 160) })

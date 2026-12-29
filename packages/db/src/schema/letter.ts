@@ -28,13 +28,13 @@ export const eventInvites = pgTable(
     eventId: uuid('event_id')
       .notNull()
       .references(() => events.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Membre, ou appareil sans compte (sql/0019) : jamais les deux. */
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    deviceKey: text('device_key'),
     hostName: text('host_name').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [unique().on(t.userId, t.eventId), index('idx_event_invites_event').on(t.eventId)]
+  (t) => [unique().on(t.userId, t.eventId), unique('event_invites_device_event_key').on(t.deviceKey, t.eventId), index('idx_event_invites_event').on(t.eventId)]
 )
 
 export const eventInviteReplies = pgTable(

@@ -4,6 +4,7 @@
  * connexion (lib/auth.tsx → syncLocalToAccount), comme sur le site.
  */
 import { useSyncExternalStore } from 'react'
+import * as Crypto from 'expo-crypto'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { cleanTastes, type CardEvent, type QuizAnswers, type Tastes } from '@/shared'
 
@@ -31,6 +32,8 @@ export interface LocalState {
   /** Les 3 questions du premier lancement ont été proposées. */
   tastesAsked: boolean
   /** Les gestes « Garder » et « J'y vais » ont été expliqués une fois. */
+  /** Numéro tiré au hasard : limite les liens créés sans compte (PAR-003). */
+  device: string | null
   keepExplained: boolean
   attendExplained: boolean
 }
@@ -46,6 +49,7 @@ const EMPTY: LocalState = {
   blockedAuthors: [],
   tastes: null,
   tastesAsked: false,
+  device: null,
   keepExplained: false,
   attendExplained: false,
 }
@@ -148,6 +152,14 @@ export function firstTime(flag: 'keepExplained' | 'attendExplained'): boolean {
   if (state[flag]) return false
   set({ [flag]: true })
   return true
+}
+
+/** Le numéro de ce téléphone, tiré au hasard une fois. */
+export function deviceKey(): string {
+  if (state.device) return state.device
+  const device = Array.from(Crypto.getRandomBytes(16), (b) => b.toString(16).padStart(2, '0')).join('')
+  set({ device })
+  return device
 }
 
 // ── Divers ───────────────────────────────────────────────────────────────

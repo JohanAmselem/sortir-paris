@@ -7,7 +7,8 @@ import { EventImage } from '@/components/ui/event-image'
 import { SaveButton } from '@/components/events/save-button'
 import { ShareButton } from '@/components/ui/share-button'
 import { ViewTracker } from '@/components/events/view-tracker'
-import { InviteButton } from '@/components/events/invite-button'
+import { DayChoice } from '@/components/events/day-choice'
+import { ProposeEvent } from '@/components/events/propose-button'
 import { LetterBlock } from '@/components/letter/letter-signup'
 import { FollowButton } from '@/components/follow/follow-button'
 import { followableFromTitle } from '@/lib/follows'
@@ -212,6 +213,8 @@ export default async function EventPage({ params }: Props) {
     hasWork ? safeGetWorkDates(work) : Promise.resolve([]),
     safeGetEventArtists(event.id),
   ])
+  // « Proposer à des amis » : seulement ce qui s'affiche, pas toute la fiche.
+  const proposed = { id: event.id, title: event.title, startDate: event.startDate, endDate: event.endDate, timeKnown: event.timeKnown, priceMin: event.priceMin, priceMax: event.priceMax, priceStatus: event.priceStatus, isFree: event.isFree, priceFrom: event.priceFrom, priceGroup: event.priceGroup, venue: event.venue && { name: event.venue.name } }
   // Une sortie passée mène d'abord à la prochaine date du même artiste (FIC-009).
   const comeback = past && !cancelled ? await safeGetComeback(event, eventArtists, now) : null
   // Suivre : les artistes liés à la sortie, sinon le titre.
@@ -328,6 +331,7 @@ export default async function EventPage({ params }: Props) {
             )}
             <h1 className={(event.title.length > 48 ? 't-title1' : 't-display') + ' mt-1 break-words ' + (cancelled ? 'text-text-secondary line-through decoration-2' : 'text-ink')}>{typo(event.title)}</h1>
 
+            <DayChoice days={run?.days ?? []} next={live && !pause ? (run?.next ?? null) : null}>
             <div className="mt-5 border-t border-border">
               {live && !pause && run?.next ? (
                 <RunDays run={run} minutes={event.sessionMinutes ?? 120} calendar={calendarEntry(event)} />
@@ -404,8 +408,9 @@ export default async function EventPage({ params }: Props) {
             )}
             {live && (
               // Une seule action pour y aller à plusieurs (FIC-006) ; « Garder » dit déjà « j'y serai ».
-              <InviteButton eventId={event.id} className="mt-4" />
+              <ProposeEvent event={proposed} nowIso={now.toISOString()} className="mt-4" />
             )}
+            </DayChoice>
 
             {text && (
               <div className="t-body mt-6 max-w-[68ch] whitespace-pre-line text-ink-soft">

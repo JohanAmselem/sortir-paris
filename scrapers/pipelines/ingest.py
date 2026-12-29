@@ -25,6 +25,7 @@ from utils.event import stable_id
 from utils.keywords import extract_keywords, keywords_to_search_string
 from utils.matching import dedup_title
 from utils.normalize import generate_slug
+from utils.sessions import sessions_dropped
 from validation import decide_status, validate
 from pipelines.venues import VenueResolver
 
@@ -220,6 +221,46 @@ def artists_params(planned: List[dict]) -> Optional[Tuple[dict, dict]]:
     return {"ids": ids, "keep_ids": keep_ids, "keep_keys": keep_keys}, up
 
 
+# Faits lus par la source sur sa propre ligne (event_facts, sql/0018) : séances, sens du prix, entrée.
+FACTS_READ_SQL = """
+SELECT e.source, e.source_id, f.sessions FROM event_facts f JOIN events e ON e.id = f.event_id
+WHERE e.source = ANY(%(sources)s::text[]) AND e.source_id = ANY(%(source_ids)s::text[]) AND f.days_known = 'all'
+"""
+
+FACTS_UPSERT_SQL = """
+INSERT INTO event_facts (event_id, days_known, sessions, session_minutes, price_from, price_group, price_condition, entry_mode, read_at)
+SELECT e.id, %(days_known)s, %(sessions)s::timestamptz[], %(session_minutes)s, %(price_from)s, %(price_group)s,
+       %(price_condition)s, %(entry_mode)s, now()
+FROM events e WHERE e.source = %(source)s AND e.source_id = %(source_id)s
+ON CONFLICT (event_id) DO UPDATE SET days_known = EXCLUDED.days_known, sessions = EXCLUDED.sessions,
+    session_minutes = EXCLUDED.session_minutes, price_from = EXCLUDED.price_from, price_group = EXCLUDED.price_group,
+    price_condition = EXCLUDED.price_condition, entry_mode = EXCLUDED.entry_mode, read_at = now()
+"""
+
+
+def _write_facts(cur, planned: List[dict], stats: dict) -> None:
+    """Séances et sens du prix du lot. Si une source perd plus de la moitié de ses séances à venir,
+    l'ancienne liste reste (elle s'éteint seule en quelques jours) et la collecte le signale."""
+    rows = [p for p in planned if p.get("id") != "pending" and "days_known" in p]
+    if not rows:
+        return
+    cur.execute("SAVEPOINT facts")
+    try:
+        cur.execute(FACTS_READ_SQL, {"sources": sorted({p["source"] for p in rows}), "source_ids": [p["source_id"] for p in rows]})
+        before = {(s, sid): sessions for s, sid, sessions in cur.fetchall()}
+        kept = [p for p in rows if sessions_dropped(before.get((p["source"], p["source_id"])), p["sessions"])]
+        if kept:
+            stats["sessions_dropped"] = stats.get("sessions_dropped", 0) + len(kept)
+        _exec_many(cur, FACTS_UPSERT_SQL, [p for p in rows if p not in kept])
+        cur.execute("RELEASE SAVEPOINT facts")
+    except Exception as e:
+        cur.execute("ROLLBACK TO SAVEPOINT facts")
+        stats["errors"] += 1
+        if len(stats["error_list"]) < MAX_LOGGED_ERRORS:
+            stats["error_list"].append(f"event_facts: {str(e)[:200]}")
+        print(f"  Error writing event_facts: {e}")
+
+
 def _write_artists(cur, planned: List[dict], stats: dict) -> None:
     """Two statements per batch, in their own savepoint (the events are already written)."""
     prepared = artists_params(planned)
@@ -301,6 +342,14 @@ def plan_event(cur, raw: dict, ctx: "IngestContext"):
         "quality_reasons": json.dumps(hard + soft),
         "on_sale_at": ev.on_sale_at,
         "ticket_state": ev.ticket_state,
+        # not columns of events: written to event_facts after the batch (see _write_facts)
+        "days_known": ev.days_known,
+        "sessions": [s.isoformat() for s in ev.sessions] or None,
+        "session_minutes": ev.session_minutes,
+        "price_from": ev.price_from,
+        "price_group": ev.price_group,
+        "price_condition": ev.price_condition,
+        "entry_mode": ev.entry_mode,
         # not a column: written to event_artists after the batch (see _write_artists)
         "artists": extract_artists(ev.title, ev.category_slug, ev.artists, ev.venue_name),
     }
@@ -358,6 +407,7 @@ def _flush(cur, pending: List[tuple], stats: dict, slugs: SlugRegistry) -> None:
                 continue
             stats[action] += 1
         _write_artists(cur, updates + inserts, stats)
+        _write_facts(cur, updates + inserts, stats)
         return
     except Exception:
         cur.execute("ROLLBACK TO SAVEPOINT batch")
@@ -389,6 +439,7 @@ def _flush(cur, pending: List[tuple], stats: dict, slugs: SlugRegistry) -> None:
     # rows that failed above are simply not matched by the (source, source_id) join
     _write_artists(cur, [p for _, kind, p, _ in pending if not (kind == "update" and p["id"] == "pending")],
                    stats)
+    _write_facts(cur, [p for _, kind, p, _ in pending if not (kind == "update" and p["id"] == "pending")], stats)
 
 
 def run_pipeline(events: List[dict], source_name: str, conn=None) -> dict:

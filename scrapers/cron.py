@@ -39,6 +39,7 @@ from sources import GROUPS, SOURCES, select  # noqa: E402
 from utils.http import BudgetExceeded, set_budget  # noqa: E402
 from utils.series import collapse_series  # noqa: E402
 
+SESSIONS_DROP_ALERT = 5  # shows of one source whose session list collapses in one run
 DROP_THRESHOLD = 0.6
 DROP_MIN_PREVIOUS = 20
 SILENT_DAYS = 3
@@ -149,6 +150,8 @@ def run_sources(specs, dry_run: bool = False) -> list:
                 problems.append(f"{name}: key source returned 0 events")
             if previous and previous >= DROP_MIN_PREVIOUS and found < (1 - DROP_THRESHOLD) * previous:
                 problems.append(f"{name}: dropped from {previous} to {found} events (> {DROP_THRESHOLD:.0%})")
+            if stats.get("sessions_dropped", 0) >= SESSIONS_DROP_ALERT:
+                problems.append(f"{name}: {stats['sessions_dropped']} shows lost more than half of their sessions (previous ones kept)")
             if crashed and found == 0:
                 problems.append(f"{name}: crashed ({errors[-1] if errors else '?'})")
 
@@ -211,6 +214,7 @@ def run_post() -> list:
     (→ Meilisearch if MEILI_SYNC=1). Each step isolated; failures reported."""
     from pipelines.artists_backfill import backfill_artists
     from pipelines.dedup import run_dedup
+    from pipelines.facts import show_facts
     from pipelines.ingest import get_db_connection
     from pipelines.maintenance import (
         expire_events,
@@ -232,6 +236,7 @@ def run_post() -> list:
         ("promote", lambda: promote_geocoded(conn)),
         ("series", lambda: reject_collapsed_series(conn)),
         ("dedup", lambda: run_dedup(conn)),
+        ("facts", lambda: show_facts(conn)),  # after dedup too: sessions, price terms, nature
         ("tickets", lambda: show_tickets(conn)),  # after dedup: compares the duplicates of a card
         # after dedup (a fresh duplicate keeps its canonical visible), before expire
         ("stale", lambda: mask_stale_events(conn)),

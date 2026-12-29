@@ -65,6 +65,17 @@ export const events = pgTable(
     // Daily check of the booking link of the events we recommend (sql/0017).
     linkFailures: smallint('link_failures').default(0).notNull(),
 
+    // Sessions, nature and price terms retained for the displayed card (sql/0018), written by the
+    // « facts » step of the scrapers. sessions: every day ('all') or only the next one ('next').
+    daysKnown: text('days_known', { enum: ['all', 'next', 'unknown'] }).default('unknown').notNull(),
+    sessions: timestamp('sessions', { withTimezone: true }).array(),
+    sessionMinutes: integer('session_minutes'),
+    nature: text('nature', { enum: ['sortie', 'lieu', 'cours', 'pass', 'bon_cadeau', 'repas'] }).default('sortie').notNull(),
+    priceFrom: boolean('price_from').default(false).notNull(),
+    priceGroup: boolean('price_group').default(false).notNull(),
+    priceCondition: text('price_condition', { enum: ['consommation', 'adhesion', 'chapeau'] }),
+    entryMode: text('entry_mode', { enum: ['open', 'registration'] }),
+
     // Denormalized counters
     saveCount: integer('save_count').default(0).notNull(),
     viewCount: integer('view_count').default(0).notNull(),

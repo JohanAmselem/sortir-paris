@@ -39,6 +39,26 @@ export const ts = (d: Date) => sql`${d.toISOString()}::timestamptz`
 export const effectiveEndSql = sql`coalesce(${events.endDate}, ${events.startDate} + ${DEFAULT_DURATION})`
 const isLongRunSql = sql`(${events.endDate} is not null and ${events.endDate} - ${events.startDate} > ${LONG_RUN})`
 
+/**
+ * Vraies séances (sql/0018, CAT-002). `sessions` : toutes les dates connues, ou la prochaine seulement.
+ * La date d'une carte est la première séance à partir de `ref`, sinon le début de la période.
+ */
+const sessionLength = sql`make_interval(mins => coalesce(${events.sessionMinutes}, ${sql.raw(String(DEFAULT_DURATION_MS / 60000))}))`
+export const startSql = (ref: Date) =>
+  sql<Date>`coalesce((select min(s.at) from unnest(${events.sessions}) as s(at) where s.at + ${sessionLength} > ${ts(ref)}), ${events.startDate})`.mapWith(events.startDate)
+/** Les séances gardées ont toutes une heure sûre, même quand la fiche affichée n'en a pas. */
+const timeKnownSql = sql<boolean>`(${events.timeKnown} or ${events.sessions} is not null)`
+
+/** Une exposition, ou une période sans heure connue : « à l'affiche », jamais comptée à un jour. */
+export const undatedRunSql = sql`(${isLongRunSql} and (coalesce(${categories.slug}, '') = 'expos' or not ${timeKnownSql}))`
+
+/** Pièces, humour et expositions : une période sans ses jours ne dit rien de « ce soir ». */
+export const RUN_CATEGORIES = ['theatre', 'spectacles', 'expos']
+const EVENING_KEYS = new Set(['now', 'next3h', 'tonight'])
+const ONE_DAY_MS = 36 * 3600_000
+/** Ce qu'on peut proposer pour un soir : ni cours, ni pass, ni bon cadeau, ni repas (CAT-003). */
+const PICKABLE_NATURES = ['sortie', 'lieu']
+
 /** Published, not a duplicate, not over. */
 export function liveCondition(now: Date): SQL {
   return and(
@@ -55,12 +75,16 @@ export function liveCondition(now: Date): SQL {
  */
 export function windowCondition(w: TimeWindow, now: Date): SQL {
   const startsNow = w.start.getTime() <= now.getTime() + 5 * 60_000
-  return and(
-    sql`${events.startDate} <= ${ts(w.end)}`,
-    sql`${effectiveEndSql} >= ${ts(w.start)}`,
-    sql`(${events.startDate} >= ${ts(w.start)}
+  const inWindow = sql`exists (select 1 from unnest(${events.sessions}) as s(at) where s.at <= ${ts(w.end)}
+    and s.at + ${sessionLength} > ${ts(w.start)} ${startsNow || w.includeOngoing ? sql`` : sql`and s.at >= ${ts(w.start)}`})`
+  const byPeriod = sql`(${effectiveEndSql} >= ${ts(w.start)} and (${events.startDate} >= ${ts(w.start)}
       ${w.includeOngoing ? sql`or ${isLongRunSql}` : sql``}
-      ${startsNow ? sql`or not ${isLongRunSql}` : sql``})`
+      ${startsNow ? sql`or not ${isLongRunSql}` : sql``}))`
+  return and(
+    // `start_date` est la première date à venir de la fiche : aucune séance ne vient avant elle.
+    sql`${events.startDate} <= ${ts(w.end)}`,
+    // Prochaine séance après le créneau : rien ne se joue avant. Avant le créneau : on ne sait pas.
+    sql`case ${events.daysKnown} when 'all' then ${inWindow} when 'next' then (${inWindow} or (${byPeriod} and ${events.sessions}[1] < ${ts(w.start)})) else ${byPeriod} end`
   )!
 }
 
@@ -173,7 +197,7 @@ const inParisSql = sql`(${venues.arrondissement} is not null or ${venues.zipCode
  * Paris first (petite couronne a bit lower), real outings before administrative
  * or professional sessions (mairie, permanence, job dating…).
  */
-function relevanceSql(now: Date, signatureIds: string[]): SQL {
+function relevanceSql(now: Date, start: SQL, signatureIds: string[]): SQL {
   return sql`(
     ${events.qualityScore}
     + case when ${venues.id} is null then -4 when ${inParisSql} then 0 else -10 end
@@ -181,10 +205,10 @@ function relevanceSql(now: Date, signatureIds: string[]): SQL {
     + case when ${categories.slug} in ${OUTING_CATEGORIES} then 4 when ${categories.slug} is null then -4 else 0 end
     + least(${events.saveCount} * 3 + ${events.viewCount} / 25, 25)
     + case when ${events.imageUrl} is null then -25 else 0 end
-    + case when ${events.timeKnown} then 0 else -8 end
+    + case when ${timeKnownSql} then 0 else -8 end
     + case when ${events.priceStatus} = 'unknown' then -4 else 0 end
     + case when ${isLongRunSql} then -6 else 0 end
-    - least(greatest(extract(epoch from (${events.startDate} - ${ts(now)})) / 86400, 0), 30) * 0.8
+    - least(greatest(extract(epoch from (${start} - ${ts(now)})) / 86400, 0), 30) * 0.8
   )`
 }
 
@@ -201,6 +225,9 @@ const cardColumns = {
   priceMax: events.priceMax,
   priceStatus: events.priceStatus,
   isFree: events.isFree,
+  priceFrom: events.priceFrom,
+  priceGroup: events.priceGroup,
+  priceCondition: events.priceCondition,
   ticketShown: events.ticketShown,
   ticketShownAt: events.ticketShownAt,
   saveCount: events.saveCount,
@@ -217,9 +244,10 @@ const cardColumns = {
   venueLng: venues.lng,
 }
 
+type PriceTerms = 'priceFrom' | 'priceGroup' | 'priceCondition'
 type CardRow = {
-  [K in keyof typeof cardColumns]: unknown
-} & { distanceKm?: unknown; filmN?: unknown; filmM?: unknown; filmTimes?: unknown; filmImage?: unknown; isNew?: unknown }
+  [K in Exclude<keyof typeof cardColumns, PriceTerms>]: unknown
+} & { [K in PriceTerms]?: unknown } & { distanceKm?: unknown; filmN?: unknown; filmM?: unknown; filmTimes?: unknown; filmImage?: unknown; isNew?: unknown }
 
 export function toCard(r: CardRow): CardEvent {
   const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : d ? String(d) : null)
@@ -236,6 +264,9 @@ export function toCard(r: CardRow): CardEvent {
     priceMax: Number(r.priceMax ?? 0),
     priceStatus: (r.priceStatus as CardEvent['priceStatus']) ?? 'unknown',
     isFree: Boolean(r.isFree),
+    ...(r.priceFrom === true ? { priceFrom: true } : {}),
+    ...(r.priceGroup === true ? { priceGroup: true } : {}),
+    ...(r.priceCondition ? { priceCondition: r.priceCondition as CardEvent['priceCondition'] } : {}),
     saveCount: Number(r.saveCount ?? 0),
     qualityScore: Number(r.qualityScore ?? 0),
     category: r.categorySlug
@@ -289,6 +320,13 @@ export function buildConditions(
   const conds: SQL[] = [liveCondition(now)]
   const window = resolveWindow(query.when, now)
   if (window) conds.push(windowCondition(window, now))
+  const start = startSql(window?.start ?? now)
+  if (window && !query.ongoingOnly && window.end.getTime() - window.start.getTime() <= ONE_DAY_MS) {
+    // Jours inconnus : la fiche reste « à l'affiche », on n'affirme pas qu'elle joue ce jour-là.
+    // Une expo sans ses jours reste proposée en journée, pas le soir.
+    const cats = EVENING_KEYS.has(window.key) ? RUN_CATEGORIES : RUN_CATEGORIES.filter((c) => c !== 'expos')
+    conds.push(sql`not (${isLongRunSql} and ${events.daysKnown} <> 'all' and ${start} < ${ts(window.start)} and coalesce(${categories.slug}, '') in ${cats})`)
+  }
 
   if (query.categories?.length) conds.push(inArray(categories.slug, query.categories))
   if (query.excludeCategories?.length) {
@@ -302,7 +340,10 @@ export function buildConditions(
   if (query.seenWithinDays) conds.push(sql`${events.lastSeenAt} >= ${ts(new Date(now.getTime() - query.seenWithinDays * 86400_000))}`)
   if (query.createdAfter) conds.push(sql`${events.createdAt} > ${ts(new Date(query.createdAfter))}`)
   if (query.excludeTitle) conds.push(sql`lower(${events.title}) <> ${query.excludeTitle.toLowerCase()}`)
-  if (window?.key === 'tonight' || window?.key === 'next3h') {
+  const evening = window?.key === 'tonight' || window?.key === 'next3h'
+  // Qui cherche « bon cadeau » ou « cours de salsa » le trouve toujours.
+  if (query.bookable || (evening && !query.q)) conds.push(sql`${events.nature} in ${PICKABLE_NATURES}`)
+  if (evening) {
     // Weekly classes stored as one long run (yoga, conversation, atelier hebdo) start
     // "tonight" every week, and a pass or a course is not one evening out: they stay in
     // their category, not in "Ce soir".
@@ -322,7 +363,7 @@ export function buildConditions(
   }
   if (query.oneOffOnly) conds.push(sql`not ${isLongRunSql}`)
   if (query.runsOnly) conds.push(isLongRunSql)
-  if (query.notStarted) conds.push(sql`${events.startDate} > ${ts(now)}`)
+  if (query.notStarted) conds.push(sql`${start} > ${ts(now)}`)
   if (query.bookable) {
     conds.push(sql`not (${events.ticketShown} = 'sold_out' and coalesce(${events.ticketShownAt}, '-infinity') > ${ts(new Date(now.getTime() - TICKET_MAX_AGE_DAYS * 86400_000))})`)
     conds.push(sql`${events.linkFailures} < ${LINK_DEAD_AFTER}`)
@@ -331,18 +372,18 @@ export function buildConditions(
     // Une soirée va de 5 h à 5 h : « après 22 h » compte aussi un DJ à 0 h 30. Sans heure connue, on ne promet rien.
     const night = (m: number) => (m + 1440 - 300) % 1440
     const at = night(query.hour.minutes)
-    const local = sql`(${events.startDate} at time zone 'Europe/Paris')`
-    const start = sql`((extract(hour from ${local})::int * 60 + extract(minute from ${local})::int + 1140) % 1440)`
-    conds.push(sql`${events.timeKnown}`)
-    if (query.hour.kind === 'after') conds.push(sql`${start} >= ${at}`)
-    else if (query.hour.kind === 'before') conds.push(sql`${start} < ${at}`)
-    else conds.push(sql`${start} between ${at - AROUND_MINUTES} and ${at + AROUND_MINUTES}`)
+    const local = sql`(${start} at time zone 'Europe/Paris')`
+    const minute = sql`((extract(hour from ${local})::int * 60 + extract(minute from ${local})::int + 1140) % 1440)`
+    conds.push(timeKnownSql)
+    if (query.hour.kind === 'after') conds.push(sql`${minute} >= ${at}`)
+    else if (query.hour.kind === 'before') conds.push(sql`${minute} < ${at}`)
+    else conds.push(sql`${minute} between ${at - AROUND_MINUTES} and ${at + AROUND_MINUTES}`)
   }
   const startRef = window?.start ?? now
   // Les agendas ouverts redatent une exposition au jour même : elle est « en cours », pas une
   // sortie du jour. Pareil sans horaire connu. Une pièce avec une heure reste au jour de sa prochaine séance.
-  const ongoingSql = sql`(${events.startDate} < ${ts(startRef)} or (${isLongRunSql} and (${events.startDate} < ${ts(new Date(startRef.getTime() + 3600_000))} or coalesce(${categories.slug}, '') = 'expos' or not ${events.timeKnown})
-    and (${events.startDate} at time zone 'Europe/Paris')::date <= (${ts(startRef)} at time zone 'Europe/Paris')::date))`
+  const ongoingSql = sql`(${start} < ${ts(startRef)} or (${isLongRunSql} and ((${events.sessions} is null and ${start} < ${ts(new Date(startRef.getTime() + 3600_000))}) or ${undatedRunSql})
+    and (${start} at time zone 'Europe/Paris')::date <= (${ts(startRef)} at time zone 'Europe/Paris')::date))`
   if (query.excludeOngoing) conds.push(sql`not ${ongoingSql}`)
   if (query.ongoingOnly) conds.push(ongoingSql)
   if (query.zone === 'paris') conds.push(inParisSql)
@@ -416,12 +457,13 @@ async function runQuery(query: EventQuery): Promise<EventPage> {
 
   const order: SQL[] = []
   const windowStart = window?.start ?? now
-  const ongoingFlag = sql`(case when ${events.startDate} < ${ts(windowStart)} then 1 else 0 end)`
+  const start = startSql(windowStart)
+  const ongoingFlag = sql`(case when ${start} < ${ts(windowStart)} then 1 else 0 end)`
   const cursor = sort === 'soon' ? decodeCursor(query.cursor) : null
   switch (sort) {
     case 'soon':
       // Ongoing runs after the one-offs starting soon.
-      order.push(asc(ongoingFlag), asc(events.startDate))
+      order.push(asc(ongoingFlag), asc(start))
       break
     case 'popular':
       order.push(desc(sql`${events.saveCount} * 3 + ${events.viewCount}`))
@@ -431,13 +473,13 @@ async function runQuery(query: EventQuery): Promise<EventPage> {
       break
     case 'distance':
       // Same venue (same distance): soonest first.
-      if (query.near) order.push(asc(distanceSql(query.near.lat, query.near.lng)), asc(events.startDate))
+      if (query.near) order.push(asc(distanceSql(query.near.lat, query.near.lng)), asc(start))
       break
     case 'random':
       order.push(sql`md5(${events.id}::text || ${Math.floor(nowMs / 3600_000)})`)
       break
     default:
-      order.push(desc(relevanceSql(now, signatureIds)))
+      order.push(desc(relevanceSql(now, start, signatureIds)))
   }
   order.push(asc(events.id))
 
@@ -467,11 +509,13 @@ async function runQuery(query: EventQuery): Promise<EventPage> {
     const filmWhere0 = films ? and(where, sql`(${categories.slug} is distinct from 'cinema' or ${films.best} is not null)`)! : where
     // The cursor only narrows the outer rows: a film keeps its first séance as its place.
     const filmWhere = cursor
-      ? and(filmWhere0, sql`(${ongoingFlag}, ${events.startDate}, ${events.id}) > (${cursor.ongoing}, ${ts(cursor.start)}, ${cursor.id}::uuid)`)!
+      ? and(filmWhere0, sql`(${ongoingFlag}, ${start}, ${events.id}) > (${cursor.ongoing}, ${ts(cursor.start)}, ${cursor.id}::uuid)`)!
       : filmWhere0
     const base = tx
       .select({
         ...cardColumns,
+        startDate: start,
+        timeKnown: timeKnownSql,
         distanceKm: query.near ? distanceSql(query.near.lat, query.near.lng) : sql`null`,
         filmN: films ? films.n : sql`null`,
         filmM: films ? films.m : sql`null`,
@@ -537,7 +581,7 @@ export function withTimeout<T>(promise: Promise<T>, ms = 8000, label = 'query'):
 // Keyed by the query only: entries are refreshed in the background every 5 min and
 // the previous result keeps being served while (or if) the refresh fails.
 // 15 min: the catalogue changes twice a day (scrapes); each refresh is a database query.
-const cachedQuery = unstable_cache(runQuery, ['events-query-v9'], { revalidate: 900, tags: ['events'] })
+const cachedQuery = unstable_cache(runQuery, ['events-query-v10'], { revalidate: 900, tags: ['events'] })
 
 /** Cached, time-bucketed event query. Geolocated queries are rounded to ~100 m for cache hits. */
 export function queryEvents(query: EventQuery): Promise<EventPage> {

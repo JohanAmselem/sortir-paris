@@ -31,11 +31,37 @@ describe('sélections : rien de commencé, de complet, ni de billetterie morte',
     await queryEvents({ when: 'tonight', limit: 5, bookable: true, notStarted: true, q: 'choix-a' })
     expect(logged[0]).toMatch(/not \("events"\."ticket_shown" = 'sold_out' and coalesce\("events"\."ticket_shown_at", '-infinity'\) > /)
     expect(logged[0]).toContain('"events"."link_failures" < ')
-    expect(logged[0]).toMatch(/"events"\."start_date" > \$\d+::timestamptz/)
+    expect(logged[0]).toMatch(/"events"\."start_date"\) > \$\d+::timestamptz/)
     logged.length = 0
     await queryEvents({ when: 'tonight', limit: 5, q: 'choix-b' })
     expect(logged[0]).not.toMatch(/not \("events"\."ticket_shown"/)
     expect(logged[0]).not.toContain('"events"."link_failures"')
+  })
+})
+
+describe('vraies séances et natures (CAT-002, CAT-003)', () => {
+  it('jours connus : seule une séance du créneau compte ; jours inconnus : on n’affirme pas ce soir', async () => {
+    await queryEvents({ when: 'tonight', limit: 5, q: 'jours-a' })
+    expect(logged[0]).toMatch(/case "events"\."days_known" when 'all' then exists \(select 1 from unnest\("events"\."sessions"\)/)
+    expect(logged[0]).toMatch(/"events"\."days_known" <> 'all'/)
+    logged.length = 0
+    // « À l'affiche » garde ces fiches, et une semaine entière aussi.
+    await queryEvents({ when: 'tonight', limit: 5, q: 'jours-b', ongoingOnly: true })
+    expect(logged[0]).not.toMatch(/"events"\."days_known" <> 'all'/)
+    logged.length = 0
+    await queryEvents({ when: 'week', limit: 5, q: 'jours-c' })
+    expect(logged[0]).not.toMatch(/"events"\."days_known" <> 'all'/)
+  })
+
+  it('cours, pass, bons cadeaux et repas sortent de Ce soir, pas de la recherche', async () => {
+    await queryEvents({ when: 'tonight', limit: 5 })
+    expect(logged[0]).toMatch(/"events"\."nature" in/)
+    logged.length = 0
+    await queryEvents({ when: 'tonight', limit: 5, q: 'bon cadeau' })
+    expect(logged[0]).not.toMatch(/"events"\."nature"/)
+    logged.length = 0
+    await queryEvents({ limit: 5, bookable: true, q: 'nature-c' })
+    expect(logged[0]).toMatch(/"events"\."nature" in/)
   })
 })
 
@@ -112,7 +138,7 @@ describe('lot 4A SQL', () => {
 
   it('sorts by distance, then start time', async () => {
     await queryEvents({ when: 'next3h', near: { lat: 48.85, lng: 2.35, radiusKm: 2 }, limit: 5, q: 'near-a' })
-    expect(logged[0]).toMatch(/order by \(111\.32 \* sqrt\([^]*\) asc, "events"\."start_date" asc/)
+    expect(logged[0]).toMatch(/order by \(111\.32 \* sqrt\([^]*\) asc, coalesce\(\(select min\(s\.at\)[^]*"events"\."start_date"\) asc/)
   })
 
   it('marks signature venues on cards', () => {

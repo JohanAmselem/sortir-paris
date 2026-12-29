@@ -242,7 +242,8 @@ def parse_event(raw: dict, agenda_uid=None, agenda_slug: Optional[str] = None,
     status = raw.get("status")
     if status == STATUS_POSTPONED:
         return None  # "reporté": the timings no longer hold, no new date yet
-    picked = select_occurrence(_timings(raw), now=now)
+    timings = _timings(raw)
+    picked = select_occurrence(timings, now=now)
     if picked is None:
         return None
     start, end = picked
@@ -264,6 +265,7 @@ def parse_event(raw: dict, agenda_uid=None, agenda_slug: Optional[str] = None,
         short_desc=_txt(raw.get("description")),
         image_url=_image(raw),
         price_raw=conditions,
+        sessions=timings,
         booking_url=_booking(raw.get("registration")),
         source_url=source_url,
         venue_name=loc.get("name"),

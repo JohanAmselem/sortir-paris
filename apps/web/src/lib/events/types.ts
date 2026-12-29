@@ -1,3 +1,4 @@
+import type { PriceCondition } from '../format'
 import type { HourFilter, IgnoredText } from '../search/read-query'
 
 /**
@@ -17,6 +18,11 @@ export interface CardEvent {
   priceMax: number
   priceStatus: 'free' | 'paid' | 'unknown'
   isFree: boolean
+  /** « dès 15 € » : la source annonce plusieurs tarifs (sql/0018). */
+  priceFrom?: boolean
+  /** Prix pour le groupe entier, pas par personne. */
+  priceGroup?: boolean
+  priceCondition?: PriceCondition
   saveCount: number
   qualityScore: number
   category: { slug: string; name: string; icon: string | null } | null

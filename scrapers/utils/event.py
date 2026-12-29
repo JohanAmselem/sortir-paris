@@ -10,7 +10,9 @@ Keys produced (all spiders must go through make_event):
   event_status ('scheduled'|'cancelled'), is_online, quality_score (legacy hint),
   artists (performer names given by the source, never genres; [] when unknown),
   on_sale_at (ISO-8601 UTC ticket on-sale time, or None),
-  ticket_state ('sold_out'|'on_sale'|'unknown': only what the source publishes).
+  ticket_state ('sold_out'|'on_sale'|'unknown': only what the source publishes),
+  days_known ('all'|'next'|'unknown'), sessions (ISO-8601 UTC starts, only with 'all'), session_minutes,
+  price_from, price_group, price_condition, entry_mode (utils/price_terms.py: words of the source).
 
 Validation (scrapers/validation.py) decides what is published; spiders must never
 invent a date, a time or a price: pass None and let the builder flag it unknown.
@@ -23,6 +25,8 @@ from typing import Iterable, Optional, Union
 
 from utils.dates import FrDate, normalize_when
 from utils.images import hd_image_url
+from utils.price_terms import price_terms
+from utils.sessions import pack_sessions
 from utils.normalize import (
     UNKNOWN_PRICE,
     arrondissement_from_zip,
@@ -84,6 +88,9 @@ def make_event(
     artists: Optional[Iterable[str]] = None,
     on_sale_at=None,
     ticket_state: str = "unknown",
+    sessions: Optional[Iterable[tuple]] = None,
+    days_known: Optional[str] = None,
+    price_note: Optional[str] = None,
 ) -> dict:
     title_c = clean_text(title) or ""
     desc_c = clean_text(description)
@@ -112,6 +119,10 @@ def make_event(
     venue_name_c = clean_text(venue_name)
     if is_online is None:
         is_online = looks_online(venue_name_c, venue_address) if venue_name_c or venue_address else False
+
+    starts, minutes = pack_sessions(sessions or [])
+    if not days_known:
+        days_known = "all" if starts else "unknown"
 
     sid = str(source_id) if source_id not in (None, "") else stable_id(source, title_c, start_iso, venue_name_c)
 
@@ -147,6 +158,10 @@ def make_event(
         "artists": list(dict.fromkeys(a for a in (clean_text(x) for x in (artists or [])) if a))[:20],
         "on_sale_at": normalize_when(on_sale_at)[0] if on_sale_at else None,
         "ticket_state": ticket_state,
+        "days_known": days_known,
+        "sessions": starts,
+        "session_minutes": minutes,
+        **price_terms(price_note, price_raw, desc_c, short_c),
         "quality_score": compute_quality_score(
             title_c, desc_c, image_url, start_iso,
             None if (price.get("price_status") == "unknown") else "x", booking_url or source_url,

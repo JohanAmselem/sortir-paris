@@ -64,6 +64,9 @@ TAG_PRIORITY = [
 # Histoire, Nature, Sciences, Innovation, Gourmand, Salon, Senior, Numérique…
 # → make_event falls back to keyword detection on the title.
 
+# Champ « access_type » de la Ville : faut-il réserver ?
+_ACCESS_WORDS = {"obligatoire": "réservation obligatoire", "conseillée": "réservation conseillée", "non": "sans réservation"}
+
 _PLACEHOLDER_TIMES = {time(0, 0), time(12, 0)}
 _WALLCLOCK_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?")
 
@@ -219,6 +222,7 @@ def parse_record(rec: dict, now: Optional[datetime] = None) -> Optional[dict]:
     if d is None:
         return None
     start, end, known = d
+    occs = parse_occurrences(rec.get("occurrences"))
     lat, lng = _latlng(rec)
     loc0 = (rec.get("locations") or [{}])[0] or {}
     zip_code = (rec.get("address_zipcode") or "").strip() or None
@@ -238,6 +242,8 @@ def parse_record(rec: dict, now: Optional[datetime] = None) -> Optional[dict]:
         short_desc=rec.get("lead_text"),
         image_url=rec.get("cover_url"),
         price=price_from_record(rec),
+        price_note=" . ".join(x for x in (clean_text(rec.get("price_detail")), _ACCESS_WORDS.get(rec.get("access_type"))) if x),
+        sessions=[(to_utc_paris(b), to_utc_paris(e)) for b, e in occs] if known else None,
         booking_url=rec.get("access_link"),
         source_url=rec.get("url"),
         venue_name=rec.get("address_name"),

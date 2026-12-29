@@ -9,7 +9,7 @@ import { unstable_cache } from 'next/cache'
 import { events, venues, categories, withStatementTimeout } from '@sortir/db'
 import { and, eq, sql } from 'drizzle-orm'
 import { getMonthWindow, nextMonthKeys, parisDate } from '@/lib/paris-time'
-import { STATEMENT_TIMEOUT_MS, bucketNow, buildConditions, filmKeySql, ts, withTimeout } from './query'
+import { STATEMENT_TIMEOUT_MS, bucketNow, buildConditions, filmKeySql, ts, undatedRunSql, withTimeout } from './query'
 import type { EventQuery } from './types'
 
 export interface MonthCount {
@@ -24,8 +24,10 @@ export interface DayCount {
 export const AGENDA_MONTHS = 18
 
 /** Paris "night day" of a start date: a 01:00 concert belongs to the evening before. */
-const nightShift = sql`(${events.startDate} at time zone 'Europe/Paris' - interval '4 hours')`
-const countExpr = sql<number>`(count(*) filter (where ${categories.slug} is distinct from 'cinema')
+const nightShift = sql`(s.at at time zone 'Europe/Paris' - interval '4 hours')`
+/** Chaque séance connue compte à son jour, comme dans la liste ; sinon le début de la fiche. */
+const sessionDates = sql`lateral unnest(coalesce(${events.sessions}, array[${events.startDate}])) as s(at)`
+const countExpr = sql<number>`(count(distinct ${events.id}) filter (where ${categories.slug} is distinct from 'cinema')
   + count(distinct ${filmKeySql}) filter (where ${categories.slug} = 'cinema'))::int`
 
 /**
@@ -50,7 +52,8 @@ async function loadMonthCounts(q: EventQuery): Promise<MonthCount[]> {
       .from(events)
       .leftJoin(venues, eq(events.venueId, venues.id))
       .leftJoin(categories, eq(events.categoryId, categories.id))
-      .where(and(where, sql`${events.startDate} >= ${ts(now)}`, sql`${events.startDate} < ${ts(end)}`))
+      .innerJoin(sessionDates, sql`true`)
+      .where(and(where, sql`not ${undatedRunSql}`, sql`s.at >= ${ts(now)}`, sql`s.at < ${ts(end)}`))
       .groupBy(sql`1`)
   )
   const byKey = new Map(rows.map((r) => [String(r.key), Number(r.n)]))
@@ -68,15 +71,16 @@ async function loadDayCounts(q: EventQuery, month: string): Promise<DayCount[]> 
       .from(events)
       .leftJoin(venues, eq(events.venueId, venues.id))
       .leftJoin(categories, eq(events.categoryId, categories.id))
-      .where(and(where, sql`${events.startDate} >= ${ts(w.start)}`, sql`${events.startDate} < ${ts(w.end)}`))
+      .innerJoin(sessionDates, sql`true`)
+      .where(and(where, sql`not ${undatedRunSql}`, sql`s.at >= ${ts(w.start)}`, sql`s.at < ${ts(w.end)}`))
       .groupBy(sql`1`)
       .orderBy(sql`1`)
   )
   return rows.map((r) => ({ key: String(r.key), n: Number(r.n) }))
 }
 
-const cachedMonths = unstable_cache(loadMonthCounts, ['agenda-months-v1'], { revalidate: 900, tags: ['events'] })
-const cachedDays = unstable_cache(loadDayCounts, ['agenda-days-v1'], { revalidate: 900, tags: ['events'] })
+const cachedMonths = unstable_cache(loadMonthCounts, ['agenda-months-v2'], { revalidate: 900, tags: ['events'] })
+const cachedDays = unstable_cache(loadDayCounts, ['agenda-days-v2'], { revalidate: 900, tags: ['events'] })
 
 // La lecture la plus lourde de l'Agenda, refaite pour chaque combinaison de filtres : gardée
 // aussi en mémoire, et partagée quand plusieurs visites la demandent en même temps.

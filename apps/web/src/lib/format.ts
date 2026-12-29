@@ -5,7 +5,17 @@ export interface PriceInfo {
   priceMax: number
   priceStatus?: 'free' | 'paid' | 'unknown' | null
   isFree?: boolean | null
+  /** Plusieurs tarifs annoncés par la source, un seul connu : « dès 15 € » (sql/0018). */
+  priceFrom?: boolean | null
+  /** Prix pour le groupe entier. */
+  priceGroup?: boolean | null
+  priceCondition?: PriceCondition | null
 }
+
+export type PriceCondition = 'consommation' | 'adhesion' | 'chapeau'
+const CONDITIONS: Record<PriceCondition, string> = { consommation: 'Consommation obligatoire', adhesion: 'Adhésion obligatoire', chapeau: 'Participation libre, au chapeau' }
+/** Ce qu'il faudra payer en plus d'un prix, ou d'une « entrée gratuite ». */
+export const conditionLabel = (c: PriceCondition | null | undefined): string | null => (c ? CONDITIONS[c] : null)
 
 /** Rounded to the euro: "19,99 €" reads as noise on a card. */
 function euros(cents: number): string {
@@ -25,7 +35,8 @@ export function formatPrice(p: PriceInfo): { label: string; tone: PriceTone } {
   const max = Math.max(p.priceMin, p.priceMax)
   if (status === 'unknown' || max <= 0) return { label: 'Prix non communiqué', tone: 'unknown' }
   if ((min > 0 && min < SUSPICIOUS_PRICE_CENTS) || max < SUSPICIOUS_PRICE_CENTS) return { label: 'Prix sur le site', tone: 'unknown' }
-  if (min <= 0 || min === max) return { label: euros(max), tone: 'paid' }
+  if (p.priceGroup) return { label: `${min < max || p.priceFrom ? 'Dès ' : ''}${euros(min || max)} pour le groupe`, tone: 'paid' }
+  if (min <= 0 || min === max) return { label: p.priceFrom ? `Dès ${euros(max)}` : euros(max), tone: 'paid' }
   if (max > min * 3) return { label: `Dès ${euros(min)}`, tone: 'paid' }
   return { label: `${euros(min).replace(' €', '')} – ${euros(max)}`, tone: 'paid' }
 }
@@ -120,12 +131,12 @@ export function formatEuros(cents: number): string {
  */
 export function cardPrice(p: PriceInfo): { label: string; tone: PriceTone; from: string | null } {
   const { tone } = formatPrice(p)
-  if (tone === 'free') return { label: 'Gratuit', tone, from: null }
+  if (tone === 'free') return { label: p.priceCondition === 'consommation' ? 'Gratuit, conso obligatoire' : p.priceCondition === 'chapeau' ? 'Au chapeau' : 'Gratuit', tone, from: null }
   if (tone === 'unknown') return { label: 'Prix sur la billetterie', tone, from: null }
   const min = Math.min(p.priceMin || p.priceMax, p.priceMax || p.priceMin)
   const max = Math.max(p.priceMin, p.priceMax)
   const from = formatEuros(min)
-  return { label: min < max ? `dès ${from}` : from, tone, from }
+  return { label: `${min < max || p.priceFrom ? 'dès ' : ''}${from}${p.priceGroup ? ' pour le groupe' : ''}`, tone, from }
 }
 
 /** Espaces insécables du français : jamais un guillemet ou un « ! » seul à la ligne. */

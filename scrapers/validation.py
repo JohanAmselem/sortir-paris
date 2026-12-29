@@ -21,6 +21,7 @@ from utils.normalize import (
     VALID_CATEGORIES,
     detect_category,
     far_from_zone,
+    humour_state,
     in_service_zone,
     is_placeholder_venue,
     normalize_zip,
@@ -29,6 +30,7 @@ from utils.normalize import (
     title_category_override,
 )
 from utils.images import hd_image_url
+from utils.sessions import DAYS_KNOWN
 from utils.descriptions import clean_description, clean_short_desc
 from utils.titles import (
     EDITORIAL_SOURCES,
@@ -53,6 +55,7 @@ SOFT_PENALTIES = {
     "venue_not_geocoded": 15,
     "no_category": 10,
     "no_venue": 15,
+    "category_doubt": 0,  # concert ou humour ? La source ne tranche pas (CAT-006), relu à la main
     "sold_out": 0,  # information only ("COMPLET" removed from the title)
     # Administrative / professional sessions (mairie, permanence, job dating…): ranked
     # lower, never hidden on their own. Scored here once instead of in every web query.
@@ -117,6 +120,13 @@ class EventIn(BaseModel):
     artists: List[str] = Field(default_factory=list)
     on_sale_at: Optional[datetime] = None
     ticket_state: str = "unknown"
+    days_known: str = "unknown"
+    sessions: List[datetime] = Field(default_factory=list)
+    session_minutes: Optional[int] = None
+    price_from: bool = False
+    price_group: bool = False
+    price_condition: Optional[str] = None
+    entry_mode: Optional[str] = None
 
     @field_validator("price_min", "price_max", mode="before")
     @classmethod
@@ -134,6 +144,11 @@ class EventIn(BaseModel):
     @classmethod
     def _ticket_state(cls, v):
         return v if v in TICKET_STATES else "unknown"
+
+    @field_validator("days_known", mode="before")
+    @classmethod
+    def _days_known(cls, v):
+        return v if v in DAYS_KNOWN else "unknown"
 
     @field_validator("start_date", "end_date", "on_sale_at", mode="after")
     @classmethod
@@ -207,6 +222,9 @@ def _fix_category(ev: "EventIn") -> None:
     if over:
         ev.category_slug = over
         return
+    if ev.category_slug == "concerts" and humour_state(ev.title, ev.description or ev.short_desc, ev.tags_raw) == "yes":
+        ev.category_slug = "spectacles"  # l'humoriste de La Cigale n'est pas un concert (CAT-006)
+        return
     if ev.category_slug == "expos" and _single_day_timed(ev):
         alt = detect_category(None, ev.title, ev.description)
         if alt in ("conferences", "ateliers", "visites", "soirees", "sport"):
@@ -272,6 +290,10 @@ def validate(
             elif ev.end_date - ev.start_date > MAX_SPAN:
                 hard.append("span_too_long")
 
+    if ev.price_status == "paid" and ev.price_min == 0:
+        # « 0 à 22 € » : on ne sait pas ce que paiera la personne (CAT-004).
+        ev.price_status, ev.price_max = "unknown", 0
+
     if ev.price_max > MAX_PRICE_CENTIMES or ev.price_min > MAX_PRICE_CENTIMES:
         hard.append("price_outlier")
     if ev.price_min < 0 or (ev.price_max and ev.price_min > ev.price_max):
@@ -316,6 +338,8 @@ def validate(
         soft.append("venue_not_geocoded")
     if ev.category_slug is None:
         soft.append("no_category")
+    if ev.category_slug == "concerts" and humour_state(ev.title, ev.description or ev.short_desc, ev.tags_raw) == "doubt":
+        soft.append("category_doubt")
     if _INSTITUTIONAL_RE.search(ev.title or ""):
         soft.append("institutional")
     if sold_out:

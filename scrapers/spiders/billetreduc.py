@@ -113,6 +113,8 @@ def parse_detail(html: str, url: str, category_slug: Optional[str] = None) -> Li
         if sid:
             # Stable id per show: startDate is "next performance" and moves every run.
             ev["source_id"] = f"billetreduc-{sid}"
+        # La page donne la prochaine séance ; son calendrier vient de /api/, interdit par robots.txt.
+        ev["days_known"] = "next"
         out.append(ev)
     return out
 

@@ -13,6 +13,7 @@ UPDATE events
 SET status = 'expired', updated_at = now()
 WHERE status IN ('active', 'draft')
   AND coalesce(end_date, start_date + interval '3 hours') < now() - interval '6 hours'
+  AND NOT (days_known = 'all' AND sessions[array_length(sessions, 1)] > now())  -- une séance vient encore
 """
 
 # Draft events penalised only because their venue had no coordinates yet: once geocoding

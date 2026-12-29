@@ -5,12 +5,12 @@ time slot, a weekly "jeudi chanson") becomes ONE event spanning its sessions.
 collapse_series(events, source) groups events by (dedup title, venue); a group with
 SERIES_MIN or more live sessions is replaced by one event:
   - start = first session, end = last session's end (or start),
-  - time_known only when every session has the same known Paris-local time,
+  - time_known when every session has a known time (each keeps its own in « sessions »),
   - source_id = "<prefix>-series-<hash(title key, venue key)>", stable across runs.
 Cinema sources keep one row per séance (the website groups films itself).
 
-The series row keeps the artists of every session and the earliest on-sale time still
-to come (else the latest one).
+The series row keeps the artists of every session, the earliest on-sale time still to come
+(else the latest one), the date of every session (CAT-002) and the full price range.
 
 cron.py applies it to every source before ingestion; maintenance.reject_collapsed_series
 hides the per-date rows stored before the series row existed.
@@ -21,9 +21,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from utils.dates import paris_local
 from utils.event import stable_id
 from utils.matching import dedup_title
+from utils.sessions import pack_sessions
 
 SERIES_MIN = 4
 # One row per séance on purpose: the web groups films by title itself.
@@ -41,11 +41,6 @@ def series_key(ev: dict) -> Optional[Tuple[str, str]]:
 
 def is_series_id(source_id: Optional[str]) -> bool:
     return bool(source_id) and SERIES_MARK in source_id
-
-
-def _local_hhmm(ev: dict) -> Optional[str]:
-    dt = paris_local(ev.get("start_date"))
-    return dt.strftime("%H:%M") if dt else None
 
 
 def _series_on_sale(sessions: List[dict], now: Optional[datetime] = None) -> Optional[str]:
@@ -89,13 +84,19 @@ def collapse_series(
         last_end = max((e.get("end_date") or e["start_date"]) for e in sessions)
         if last_end > first["start_date"]:
             first["end_date"] = last_end
-        times = {_local_hhmm(e) for e in sessions}
-        first["time_known"] = bool(all(e.get("time_known") for e in sessions) and len(times) == 1)
+        # Chaque séance garde son heure (« sessions ») : des horaires différents ne sont plus « inconnus ».
+        first["time_known"] = all(e.get("time_known") for e in sessions)
         prefix = id_prefix or source or first.get("source") or "src"
         first["source_id"] = f"{prefix}{SERIES_MARK}{stable_id(tkey, vkey)[:16]}"
         first["series_sessions"] = len(sessions)
         if any(e.get("artists") for e in sessions):
             first["artists"] = list(dict.fromkeys(a for e in sessions for a in (e.get("artists") or [])))[:20]
+        first["sessions"], first["session_minutes"] = pack_sessions((e["start_date"], e.get("end_date")) for e in sessions)
+        first["days_known"] = "all"
+        paid = [e for e in sessions if e.get("price_status") == "paid" and e.get("price_max")]
+        if paid and first.get("price_status") == "paid":
+            first["price_min"] = min(e["price_min"] for e in paid)
+            first["price_max"] = max(e["price_max"] for e in paid)
         states = {e.get("ticket_state") or "unknown" for e in sessions}
         first["ticket_state"] = ("on_sale" if "on_sale" in states
                                  else "sold_out" if states == {"sold_out"} else "unknown")

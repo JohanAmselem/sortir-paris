@@ -32,6 +32,7 @@ import { formatHour, premier } from '@/lib/agenda-view'
 import { formatPrice, looksCancelled, safeUrl, sourceNamed, typo } from '@/lib/format'
 import { eventShareText } from '@/lib/share-text'
 import { safeJsonLd } from '@/lib/json-ld'
+import { searchSummary } from '@/lib/search-summary'
 import { absoluteUrl } from '@/lib/site'
 
 export const revalidate = 600
@@ -77,7 +78,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const shared = e.shortTitle ? `${e.shortTitle}${e.venue ? ` · ${e.venue.name}` : ''}` : title
   return {
     title,
-    description: description(e),
+    description: searchSummary(e, now) ?? description(e),
     alternates: { canonical: `/evenements/${e.canonicalSlug ?? e.slug}` },
     robots: past || e.status === 'expired' || e.status === 'cancelled' ? { index: false, follow: true } : undefined,
     openGraph: { title: shared, description: description(e), type: 'website', url: `/evenements/${e.slug}` },

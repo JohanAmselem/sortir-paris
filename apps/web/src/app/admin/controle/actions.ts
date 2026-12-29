@@ -8,6 +8,7 @@ import { isAdminEmail } from '@/lib/instagram/admin'
 import { getSessionUser } from '@/lib/member/api'
 import { FIELD_LABEL, dateCorrection, priceCorrection, stateCorrection, titleCorrection, type CorrectionField, type Parsed } from '@/lib/controle/correction'
 import { locate } from '@/lib/controle/geocode'
+import { rateEveningCheck, removeEveningCheck, saveEveningCheck } from '@/lib/verified-tonight-server'
 import { keepApart, liftCorrection, mergePair, reviewTitle, saveChecks, saveCorrection, splitPair, type Target } from '@/lib/controle/store'
 
 const PAGE = '/admin/controle'
@@ -113,6 +114,25 @@ export async function giveBack(f: FormData) {
   const ok = await liftCorrection(id(f, 'id'))
   revalidatePath('/')
   done(ok ? 'Rendu à la source : la fiche reprend ce qu’elle dit.' : 'Cette correction est déjà levée.', ok ? 'ok' : 'error', '#corrections')
+}
+
+/** « Trois sorties vérifiées ce soir » : relue, retirée, ou jugée à 19 h. */
+export async function checkEvening(f: FormData) {
+  await requireAdmin()
+  const event = id(f, 'event')
+  const decision = str(f, 'decision')
+  if (decision === 'checked') {
+    const r = await saveEveningCheck(event)
+    revalidatePath('/')
+    if (r === 'closed') done('Une relecture se fait entre 18 h et 18 h 30.', 'error', '#ce-soir')
+    if (r === 'full') done('Déjà trois sorties relues ce soir. Retires-en une d’abord.', 'error', '#ce-soir')
+    if (r === 'gone') done('Cette sortie n’a plus l’heure, le prix ou les places qu’il faut.', 'error', '#ce-soir')
+    done('Relue. L’heure de ta relecture est gardée avec la sortie.', 'ok', '#ce-soir')
+  }
+  if (decision === 'remove') await removeEveningCheck(event)
+  else await rateEveningCheck(event, decision === 'right')
+  revalidatePath('/')
+  done(decision === 'remove' ? 'Retirée des sorties vérifiées.' : decision === 'right' ? 'Noté : encore juste à 19 h.' : 'Noté : elle était fausse. Elle quitte l’accueil.', 'ok', '#ce-soir')
 }
 
 function pair(f: FormData) {

@@ -3,10 +3,12 @@ import { BellRing, ChevronRight } from 'lucide-react'
 import { ForYou } from '@/components/home/for-you'
 import { getDeadlines } from '@/lib/deadlines'
 import { HomeTop } from '@/components/home/home-top'
+import { VerifiedTonight } from '@/components/home/verified-tonight'
 import { DataUnavailable, EventList, EventRail, SectionHeader } from '@/components/events/blocks'
 import { EventImage } from '@/components/ui/event-image'
 import { bookEarly, getHomeV2 } from '@/lib/home-v2'
 import { agendaHref } from '@/lib/agenda-view'
+import { verifiedTonight } from '@/lib/verified-tonight-server'
 import { getWindow, isDeepNight, parisParts } from '@/lib/paris-time'
 import { safeJsonLd } from '@/lib/json-ld'
 import { SITE_URL } from '@/lib/site'
@@ -85,6 +87,7 @@ export default async function HomePage() {
   // Un seul bloc pour ce qui se réserve à l'avance (ACC-004) : les billetteries qui ouvrent et les grosses dates.
   const early = bookEarly(deadlines.toBook.map((d) => d.event), home.bigDates)
   const now = home.generatedAt ? new Date(home.generatedAt) : new Date()
+  const verified = await verifiedTonight().catch(() => [])
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -105,6 +108,7 @@ export default async function HomePage() {
 
       <HomeTop initial={{ when: home.when, picks: home.picks, count: home.count, ongoing: home.ongoing, picksTitle: home.picksTitle }} dateLines={dateLines(now)} nowIso={now.toISOString()} failed={failed} />
       {failed && <DataUnavailable className="mx-4 mt-6" />}
+      <VerifiedTonight list={verified} now={now} />
 
       <ForYou />
 

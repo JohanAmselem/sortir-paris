@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { reportText } from '../reports'
 import { dateCorrection, priceCorrection, stateCorrection, titleCorrection } from './correction'
 import { byExposure, exposureLabel, motifsOf, type Exposure, type Suspect } from './motifs'
 
@@ -78,5 +79,11 @@ describe('corrections (CAT-009)', () => {
     expect(stateCorrection('hidden')).toEqual({ value: { status: 'draft' }, watched: ['status'] })
     expect(stateCorrection('active')).toHaveProperty('error')
     expect(titleCorrection(' a ')).toHaveProperty('error')
+  })
+  it('range un signalement après un lien cassé, avant un prix qui bouge, et compte les visiteurs', () => {
+    const e = { startDate: '2027-01-20T19:00:00Z', timeKnown: true, longRun: false, priceMin: 2000, priceBefore: 1500, priceChangedAt: '2026-12-28T08:00:00Z', bookingUrl: 'x', linkFailures: 1, soldOutBy: null, categoryDoubt: false, categorySlug: null, sourceChanges: [], reports: { text: reportText([{ kind: 'price', n: 1 }, { kind: 'soldout', n: 3 }]), last: 'x' } }
+    const got = motifsOf(e, new Date('2026-12-28T17:45:00Z'))
+    expect(got.map((m) => m.key)).toEqual(['link', 'report', 'price'])
+    expect(got[1].detail).toBe('3 visiteurs signalent : c’est complet. 1 visiteur signale : mauvais prix.')
   })
 })

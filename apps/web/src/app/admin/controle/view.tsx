@@ -1,8 +1,12 @@
 import { FIELD_LABEL } from '@/lib/controle/correction'
 import type { ControlData, DoubtfulCard, PairView } from '@/lib/controle/data'
 import { DAILY_MAX } from '@/lib/controle/motifs'
-import { decidePair, decideTitle, giveBack, hideCard, markRight, separate } from './actions'
+import { checkEvening, decidePair, decideTitle, giveBack, hideCard, markRight, separate } from './actions'
 import { CorrectForm } from './correct-form'
+import { formatHour } from '@/lib/agenda-view'
+import { cardPrice } from '@/lib/format'
+import { TRIAL_EVENINGS, VERIFIED_MAX, seenAt } from '@/lib/verified-tonight'
+import type { EveningControl } from '@/lib/verified-tonight-server'
 
 const shortDate = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long' })
 const btn = 't-small inline-flex min-h-[44px] items-center justify-center rounded-full px-4 font-semibold transition-colors'
@@ -14,9 +18,10 @@ const card = 'rounded-2xl border border-border bg-surface p-4 sm:p-5'
 const s = (n: number) => (n > 1 ? 's' : '')
 
 export function ControlView({ data, msg, err }: { data: ControlData; msg: string | null; err: string | null }) {
-  const { doubts, pairs, titles, corrections, places, cats } = data
+  const { doubts, evening, pairs, titles, corrections, places, cats } = data
   const tabs = [
     ['#a-verifier', 'À vérifier', doubts.cards.length],
+    ['#ce-soir', 'Ce soir', evening.checked.length],
     ['#doublons', 'Doublons', pairs.left.event + pairs.left.venue],
     ['#titres', 'Titres', titles.left],
     ['#corrections', 'Corrections', corrections.length],
@@ -51,6 +56,8 @@ export function ControlView({ data, msg, err }: { data: ControlData; msg: string
           ))}
         </ol>
       </section>
+
+      <Evening e={evening} />
 
       <section id="doublons" aria-labelledby="h-doublons" className="mt-14 scroll-mt-24">
         <h2 id="h-doublons" className="t-title1 text-ink">Doublons possibles</h2>
@@ -139,6 +146,67 @@ export function ControlView({ data, msg, err }: { data: ControlData; msg: string
         ))}
       </datalist>
     </div>
+  )
+}
+
+/** L'essai de quatorze soirs : trois sorties relues à la main entre 18 h et 18 h 30 (IDE-003). */
+function Evening({ e }: { e: EveningControl }) {
+  const line = (x: EveningControl['candidates'][number]['event']) => [formatHour(new Date(x.startDate)), x.venue?.name, cardPrice(x).label].filter(Boolean).join(' · ')
+  const wrong = e.past.reduce((n, x) => n + x.wrong, 0)
+  return (
+    <section id="ce-soir" aria-labelledby="h-ce-soir" className="mt-14 scroll-mt-24">
+      <h2 id="h-ce-soir" className="t-title1 text-ink">Trois sorties vérifiées ce soir</h2>
+      <p className="t-small mt-1 text-text-secondary">
+        Relis l’heure, le prix et les places sur le site du lieu, entre 18 h et 18 h 30. {e.on ? 'Ce que tu relis s’affiche sur l’accueil.' : 'Le bloc de l’accueil est éteint : rien ne s’affiche encore.'}
+      </p>
+      {e.past.length > 0 && (
+        <p className="t-small mt-1 text-text-secondary">
+          Essai : {e.past.length} soir{s(e.past.length)} sur {TRIAL_EVENINGS}, {Math.max(...e.past.map((x) => x.minutes))} min au plus de la première à la dernière relecture, {wrong} fausse{s(wrong)}.
+        </p>
+      )}
+      {e.stop && <p className="t-small mt-3 rounded-xl bg-neon-soft px-4 py-3 text-error" role="alert">{e.stop}</p>}
+      {e.checked.length > 0 && (
+        <ul className="mt-4 space-y-3">
+          {e.checked.map((c) => (
+            <li key={c.event.id} className={card}>
+              <p className="t-body font-semibold text-ink">{c.event.title}</p>
+              <p className="t-small mt-1 text-text-secondary">{line(c.event)}</p>
+              <p className={`t-small mt-1 font-semibold ${c.valid ? 'text-free' : 'text-text-secondary'}`}>
+                {c.stillRight === false ? 'Fausse à 19 h : retirée de l’accueil.' : c.valid ? `${seenAt(c.checkedAt)}${c.stillRight ? ', encore juste à 19 h' : ''}` : 'Commencée, ou changée depuis ta relecture : elle ne s’affiche plus.'}
+              </p>
+              <form action={checkEvening} className="mt-3 flex flex-wrap gap-2">
+                <input type="hidden" name="event" value={c.event.id} />
+                {e.rating && (
+                  <>
+                    <button name="decision" value="right" className={ghost}>Encore juste à 19 h</button>
+                    <button name="decision" value="wrong" className={ghost}>Fausse à 19 h</button>
+                  </>
+                )}
+                <button name="decision" value="remove" className={ghost}>Retirer</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      {e.checked.length < VERIFIED_MAX && (
+        <ul className="mt-4 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+          {e.candidates.map(({ event, url }) => (
+            <li key={event.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1 basis-60">
+                <p className="t-body font-semibold text-ink">{event.title}</p>
+                <p className="t-small text-text-secondary">{line(event)}</p>
+                <a href={url} target="_blank" rel="noopener noreferrer nofollow" className="t-small inline-flex min-h-[44px] items-center font-semibold text-accent underline">Ouvrir la billetterie</a>
+              </div>
+              <form action={checkEvening}>
+                <input type="hidden" name="event" value={event.id} />
+                <button name="decision" value="checked" disabled={!e.open} className={`${primary} disabled:opacity-50`}>Heure, prix et places justes</button>
+              </form>
+            </li>
+          ))}
+          {e.candidates.length === 0 && <li className="t-small px-4 py-3 text-text-secondary">Aucune sortie de ce soir n’a à la fois une heure, un prix et un lien.</li>}
+        </ul>
+      )}
+    </section>
   )
 }
 

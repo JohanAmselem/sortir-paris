@@ -18,6 +18,7 @@ import { RunDays } from '@/components/events/run-days'
 import { BookingBar, BookingButton, IdeasButton } from '@/components/events/booking'
 import { OutboundLink } from '@/components/events/outbound-link'
 import { EventRail, SectionHeader } from '@/components/events/blocks'
+import { ReportError } from '@/components/events/report-error'
 import { eventAction, priceFact } from '@/lib/events/action'
 import { getEventBySlug, getReopening, getRunEnd, type EventDetail } from '@/lib/events/detail'
 import { pauseView, runView, upcomingSessions } from '@/lib/events/sessions'
@@ -431,10 +432,13 @@ export default async function EventPage({ params }: Props) {
                 sourceNamed(event.source)
               )}
               .{' '}
-              <a href={reportHref(event)} className="font-semibold text-accent hover:underline">
-                Une erreur ? Dis-le nous
-              </a>
+              {!live && (
+                <a href={reportHref(event)} className="font-semibold text-accent hover:underline">
+                  Une erreur ? Dis-le nous
+                </a>
+              )}
             </p>
+            {live && <ReportError eventId={event.id} className="mt-4" />}
 
             {followTargets.length > 0 && (
               <section aria-labelledby="suivre-titre" className="mt-6 rounded-2xl border border-border bg-surface p-4">

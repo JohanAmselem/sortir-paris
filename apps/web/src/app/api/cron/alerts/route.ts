@@ -5,6 +5,7 @@ import { cronAuthorized } from '@/lib/cron-auth'
 import { purgeOldInvites } from '@/lib/invites'
 import { purgeOldPolls } from '@/lib/polls'
 import { parisParts } from '@/lib/paris-time'
+import { purgeOldReports } from '@/lib/reports-server'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -42,7 +43,7 @@ export async function POST(request: NextRequest) {
   }
   try {
     if (!dryRun && kinds.includes('reminder')) {
-      await Promise.all([purgeOldInvites(), purgeOldPolls()]).catch((err) => console.error('[cron/alerts] invites purge failed', err))
+      await Promise.all([purgeOldInvites(), purgeOldPolls(), purgeOldReports()]).catch((err) => console.error('[cron/alerts] invites purge failed', err))
     }
     const stats = await runAlerts({ dryRun, kinds })
     console.warn('[cron/alerts]', JSON.stringify({ ...stats, preview: stats.preview?.length }))

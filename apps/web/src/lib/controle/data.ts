@@ -1,7 +1,7 @@
 /** Lecture de la page interne de contrôle (CAT-005, CAT-007, CAT-008, CAT-009). Aucune donnée de membre. */
 import 'server-only'
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
-import { catalogChecks, catalogCorrections, catalogPairs, catalogTitles, categories, db, events, venues, withStatementTimeout } from '@sortir/db'
+import { catalogChecks, catalogCorrections, catalogPairs, catalogReports, catalogTitles, categories, db, events, venues, withStatementTimeout } from '@sortir/db'
 import { getAgenda } from '@/lib/agenda'
 import { liveCondition } from '@/lib/events/query'
 import { TICKET_MAX_AGE_DAYS, freshTicket } from '@/lib/events/ticket'
@@ -10,6 +10,9 @@ import { getHomeV2 } from '@/lib/home-v2'
 import { formatLongDay, formatTime, isLongRun } from '@/lib/paris-time'
 import { describe, type CorrectionField } from './correction'
 import { formatPriceValue } from './format'
+import { reportText } from '@/lib/reports'
+import { openReport, openReports } from '@/lib/reports-server'
+import { eveningControl } from '@/lib/verified-tonight-server'
 import { DAILY_MAX, byExposure, exposureLabel, motifsOf, type Exposure, type Motif } from './motifs'
 
 const READ_MS = 8_000
@@ -78,15 +81,19 @@ async function namesOf(values: Array<Record<string, unknown> | null>): Promise<M
 
 const said = (field: CorrectionField, v: Record<string, unknown>, names: Map<string, string>) => describe(field, v, names, day, formatPriceValue)
 
+/** Ce que tout le monde voit en ce moment : l'accueil et Ce soir. */
+const frontPages = () => Promise.all([getHomeV2('tonight'), getAgenda({ when: 'tonight' }, { limit: 48 })])
+
 /** Les fiches douteuses, au plus vingt, les plus vues d'abord. `waiting` : combien d'autres attendent. */
-export async function doubtfulCards(now = new Date()): Promise<{ cards: DoubtfulCard[]; waiting: number }> {
-  const [home, tonight] = await Promise.all([getHomeV2('tonight'), getAgenda({ when: 'tonight' }, { limit: 48 })])
+export async function doubtfulCards(now = new Date(), front = frontPages()): Promise<{ cards: DoubtfulCard[]; waiting: number }> {
+  const [home, tonight] = await front
   const homeIds = [...home.picks, ...home.weekend, ...home.bigDates, ...home.expos].map((e) => e.id)
   const tonightIds = tonight.events.map((e) => e.id)
   const seen = [...new Set([...homeIds, ...tonightIds])]
   const soldOut = sql`(${events.ticketShown} = 'sold_out' and ${events.ticketShownSource} is distinct from 'hand' and ${events.ticketShownAt} > ${new Date(now.getTime() - TICKET_MAX_AGE_DAYS * 86400_000).toISOString()}::timestamptz)`
   const changed = sql`exists (select 1 from ${catalogCorrections} k where k.lifted_at is null and k.source_now is not null and (k.event_id = ${events.id} or k.venue_id = ${events.venueId}))`
-  const suspect = sql`(${events.linkFailures} > 0 or ${soldOut} or ${changed}
+  const reported = sql`exists (select 1 from ${catalogReports} where ${catalogReports.eventId} = ${events.id} and ${openReport})`
+  const suspect = sql`(${events.linkFailures} > 0 or ${soldOut} or ${changed} or ${reported}
     or ${events.priceChangedAt} > ${new Date(now.getTime() - 3 * 86400_000).toISOString()}::timestamptz
     or (not ${events.timeKnown} and ${events.startDate} < ${new Date(now.getTime() + 31 * 86400_000).toISOString()}::timestamptz and (${events.endDate} is null or ${events.endDate} - ${events.startDate} <= interval '12 hours'))
     or ${events.qualityReasons} ? 'category_doubt')`
@@ -102,8 +109,9 @@ export async function doubtfulCards(now = new Date()): Promise<{ cards: Doubtful
   )
   if (!rows.length) return { cards: [], waiting: 0 }
   const ids = rows.map((r) => r.id)
-  const [checks, corrections] = await Promise.all([
+  const [checks, reports, corrections] = await Promise.all([
     db.select().from(catalogChecks).where(inArray(catalogChecks.eventId, ids)),
+    openReports(ids),
     db
       .select({ eventId: events.id, field: catalogCorrections.field, value: catalogCorrections.value, sourceNow: catalogCorrections.sourceNow })
       .from(catalogCorrections)
@@ -117,8 +125,10 @@ export async function doubtfulCards(now = new Date()): Promise<{ cards: Doubtful
     const start = r.startDate.toISOString()
     const end = r.endDate?.toISOString() ?? null
     const ticket = freshTicket({ state: r.ticketShown, seenAt: r.ticketShownAt?.toISOString() ?? null, source: r.ticketShownSource }, null, now)
+    const told = reports.filter((x) => x.eventId === r.id)
     const motifs = motifsOf(
       {
+        reports: told.length ? { text: reportText(told), last: new Date(Math.max(...told.map((x) => x.last.getTime()))).toISOString() } : null,
         startDate: start,
         timeKnown: r.timeKnown,
         longRun: isLongRun({ startDate: start, endDate: end, timeKnown: r.timeKnown }),
@@ -298,14 +308,16 @@ export async function venueChoices(now = new Date()): Promise<Array<{ label: str
 
 /** Toute la page en une lecture. */
 export async function loadControl() {
-  const [doubts, pairs, titles, corrections, places, cats] = await Promise.all([
-    doubtfulCards(),
+  const front = frontPages()
+  const [doubts, evening, pairs, titles, corrections, places, cats] = await Promise.all([
+    doubtfulCards(new Date(), front),
+    front.then(([home, tonight]) => eveningControl([...home.picks, ...tonight.events])),
     pairsToReview(),
     titlesToReview(),
     activeCorrections(),
     venueChoices(),
     db.select({ slug: categories.slug, name: categories.name }).from(categories).orderBy(asc(categories.name)),
   ])
-  return { doubts, pairs, titles, corrections, places, cats }
+  return { doubts, evening, pairs, titles, corrections, places, cats }
 }
 export type ControlData = Awaited<ReturnType<typeof loadControl>>

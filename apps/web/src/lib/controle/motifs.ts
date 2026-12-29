@@ -3,7 +3,7 @@ import { formatPriceValue, parisDayGap } from './format'
 
 export const DAILY_MAX = 20
 
-export type MotifKey = 'source' | 'link' | 'soldout' | 'price' | 'hour' | 'category'
+export type MotifKey = 'source' | 'link' | 'report' | 'soldout' | 'price' | 'hour' | 'category'
 export interface Motif {
   key: MotifKey
   label: string
@@ -27,10 +27,12 @@ export interface Suspect {
   categorySlug: string | null
   /** Corrections dont la source a changé d'avis : « Prix : tu as gardé 35 €, la source dit 42 €. » */
   sourceChanges: Array<{ field: string; text: string; seen: string }>
+  /** Signalements de visiteurs depuis la dernière vérification (IDE-005). */
+  reports?: { text: string; last: string } | null
 }
 
 /** Les plus graves d'abord : ce qui fait perdre une soirée ou de l'argent. */
-const GRAVITY: Record<MotifKey, number> = { link: 6, source: 5, soldout: 4, price: 3, hour: 2, category: 1 }
+const GRAVITY: Record<MotifKey, number> = { link: 7, source: 6, report: 5, soldout: 4, price: 3, hour: 2, category: 1 }
 const PRICE_DAYS = 2
 /** Plus loin, l'heure n'est souvent pas encore annoncée : la réclamer serait une alerte pour rien. */
 const HOUR_DAYS = 30
@@ -45,6 +47,7 @@ export function motifsOf(e: Suspect, now: Date): Motif[] {
       seen: e.bookingUrl ?? '',
     })
   for (const c of e.sourceChanges) out.push({ key: 'source', label: 'la source a changé', detail: c.text, seen: `${c.field}:${c.seen}` })
+  if (e.reports) out.push({ key: 'report', label: 'signalé par un visiteur', detail: e.reports.text, seen: e.reports.last })
   if (e.soldOutBy) out.push({ key: 'soldout', label: 'signalé complet', detail: `Par ${e.soldOutBy}.`, seen: e.soldOutBy })
   if (e.priceChangedAt && e.priceBefore) {
     const days = parisDayGap(new Date(e.priceChangedAt), now)

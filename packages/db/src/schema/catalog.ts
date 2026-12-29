@@ -1,4 +1,4 @@
-import { jsonb, pgTable, primaryKey, real, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { boolean, date, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import { events } from './events'
 import { venues } from './venues'
 
@@ -60,3 +60,36 @@ export const catalogTitles = pgTable('catalog_titles', {
   proposedAt: timestamp('proposed_at', { withTimezone: true }).defaultNow().notNull(),
   reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
 })
+
+/** One visitor says « it is sold out », « wrong price »… One line per device; never changes the card (sql/0021). */
+export const catalogReports = pgTable(
+  'catalog_reports',
+  {
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['soldout', 'date', 'venue', 'price'] }).notNull(),
+    /** Hash of the random number kept in the browser; erased with the line after 30 days. */
+    device: text('device').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.kind, t.device] })]
+)
+
+/** Outings re-read by hand between 18:00 and 18:30, with the time and price seen then (sql/0021). */
+export const eveningChecks = pgTable(
+  'evening_checks',
+  {
+    day: date('day').notNull(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
+    proofUrl: text('proof_url').notNull(),
+    startDate: timestamp('start_date', { withTimezone: true }).notNull(),
+    priceMin: integer('price_min').notNull(),
+    /** Read again at 19:00: right or wrong. */
+    stillRight: boolean('still_right'),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.eventId] })]
+)

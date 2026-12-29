@@ -133,7 +133,7 @@ function Editor({ initial, first }: { initial: Tastes; first: boolean }) {
             <current.Body t={t} set={set} />
             {last ? (
               <T v="small" style={{ marginTop: 28 }}>
-                Tu pourras tout changer dans les réglages, et y activer la lettre Paname pour recevoir tes sorties chaque semaine par e-mail.
+                Tu pourras tout changer dans les réglages, et y activer la lettre Paname pour recevoir tes sorties par e-mail.
               </T>
             ) : null}
           </>

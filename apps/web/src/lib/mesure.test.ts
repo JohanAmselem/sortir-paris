@@ -95,6 +95,8 @@ describe('appareil, appli, empreinte', () => {
     expect(gesteMesure('trois_idees', '3')).toBe('geste:trois_idees:3')
     expect(gesteMesure('recherche_vide', 'humour à Bastille')).toBeNull()
     expect(gesteMesure('trois_idees', '4')).toBeNull()
+    expect(gesteMesure('lettre_commencee', 'site')).toBe('geste:lettre_commencee:site')
+    expect(gesteMesure('lettre_terminee', 'toi@exemple.test')).toBeNull()
     expect(gesteMesure('sortie_gardee', undefined)).toBeNull()
     expect(gesteMesure('constructor', 'name')).toBeNull()
   })

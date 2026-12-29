@@ -44,7 +44,7 @@ const DATA = [
   {
     what: 'La lettre Paname',
     detail:
-      'Si tu t’inscris : ton adresse e-mail, tes goûts, la date et le texte de ton accord, et les sorties déjà envoyées (pour ne pas te les répéter). On ne sait pas si tu ouvres la lettre ni sur quoi tu cliques.',
+      'Si tu t’inscris : ton adresse e-mail, tes goûts, les lieux et les artistes que tu choisis, le rythme de la lettre, la date et le texte de ton accord, et les sorties déjà envoyées (pour ne pas te les répéter). On ne sait pas si tu ouvres la lettre ni sur quoi tu cliques.',
   },
   {
     what: 'Invitations « On y va ? »',
@@ -61,7 +61,7 @@ const DATA = [
   { what: 'Journaux techniques', detail: 'Adresse IP, pages demandées, erreurs : nécessaires au fonctionnement et à la sécurité du site.' },
   {
     what: 'Mesure d’audience',
-    detail: 'Sur le site et dans l’appli, des compteurs par jour tenus par nos soins, sans cookie ni stockage sur ton appareil : pages vues, site d’où l’on vient, type d’appareil, version de l’appli, page d’où part une inscription (sans lien avec le compte créé), nombre de clics vers chaque billetterie, de recherches sans résultat, de critères changés, d’idées trouvées par « Trois choix », de sorties gardées et de messages de partage préparés (sans lien avec le visiteur : ni le texte cherché, ni la station, ni la sortie gardée, ni le lien partagé). Pour ne compter un visiteur qu’une fois par jour, ton adresse IP et le type de ton navigateur deviennent une empreinte mêlée à une clé tirée au hasard ; clé et empreinte sont supprimées dès le lendemain et ne servent à rien d’autre. Le signal « Global Privacy Control » de ton navigateur arrête ce comptage sur le site.',
+    detail: 'Sur le site et dans l’appli, des compteurs par jour tenus par nos soins, sans cookie ni stockage sur ton appareil : pages vues, site d’où l’on vient, type d’appareil, version de l’appli, page d’où part une inscription (sans lien avec le compte créé), nombre de clics vers chaque billetterie, de recherches sans résultat, de critères changés, d’idées trouvées par « Trois choix », de sorties gardées, de messages de partage préparés et de questionnaires de la lettre commencés ou terminés (sans lien avec le visiteur : ni le texte cherché, ni la station, ni la sortie gardée, ni le lien partagé, ni tes réponses). Pour ne compter un visiteur qu’une fois par jour, ton adresse IP et le type de ton navigateur deviennent une empreinte mêlée à une clé tirée au hasard ; clé et empreinte sont supprimées dès le lendemain et ne servent à rien d’autre. Le signal « Global Privacy Control » de ton navigateur arrête ce comptage sur le site.',
   },
 ]
 

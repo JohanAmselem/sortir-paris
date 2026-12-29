@@ -68,6 +68,14 @@ export function cleanTastes(raw: Partial<Record<keyof Tastes, unknown>> | null |
   }
 }
 
+export const toggle = (list: string[], v: string): string[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
+
+/** Cocher ou décocher une catégorie. Plus aucune musique choisie : les styles n'ont plus de sens. */
+export function toggleCategory(t: Tastes, slug: string): Tastes {
+  const categories = toggle(t.categories, slug)
+  return { ...t, categories, genres: categories.some((x) => MUSIC_CATEGORIES.includes(x)) ? t.genres : [] }
+}
+
 export function hasTastes(t: Tastes): boolean {
   return t.categories.length > 0 || t.genres.length > 0 || t.family || t.zones.length > 0 || t.budget !== 'any'
 }

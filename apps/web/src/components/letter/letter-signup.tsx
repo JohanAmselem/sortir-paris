@@ -2,19 +2,19 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import { Check, Loader2, Mail } from 'lucide-react'
-import { useSavedIds } from '@/components/events/saved-ids'
+import { Loader2, Mail } from 'lucide-react'
 import { track } from '@/lib/analytics'
 import { writeLocalTastes } from '@/lib/local-tastes'
 import { EMPTY_TASTES, type Tastes } from '@/lib/tastes'
 import type { LetterResponse } from '@/lib/api-v2/contract'
+import { arrives } from '@/lib/letter/words'
 import { cn } from '@/lib/utils'
+import { LetterStatusNote } from './letter-status-note'
 import { TastesPicker } from './tastes-picker'
+import { useMemberLetter } from './use-member-letter'
 
 interface Props {
   source: string
-  /** Sur une fiche ou l'accueil : l'e-mail d'abord, les goûts s'ouvrent ensuite, au même endroit. */
-  compact?: boolean
   className?: string
 }
 
@@ -23,33 +23,18 @@ const primary =
   't-body inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-ink px-6 font-semibold text-paper transition-colors hover:bg-ink-soft disabled:opacity-60'
 
 /**
- * Inscription à « La lettre Paname ». Un visiteur donne son e-mail et ses goûts,
- * sans mot de passe ; un membre l'active d'un geste (adresse déjà vérifiée).
+ * Le petit formulaire des fiches et des pages de mois : l'e-mail d'abord, les goûts s'ouvrent ensuite, au même
+ * endroit. Un membre l'active d'un geste (adresse déjà vérifiée). Le questionnaire complet est sur /newsletter.
  */
-export function LetterSignup({ source, compact = false, className }: Props) {
-  const { member } = useSavedIds()
-  const [letter, setLetter] = useState<LetterResponse | null>(null)
+function LetterSignup({ source, className }: Props) {
+  const letter = useMemberLetter()
   const [email, setEmail] = useState('')
   const [website, setWebsite] = useState('') // honeypot
   const [tastes, setTastes] = useState<Tastes>(EMPTY_TASTES)
-  const [open, setOpen] = useState(!compact)
+  const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!member) return
-    const ctrl = new AbortController()
-    fetch('/api/v2/letter', { signal: ctrl.signal, cache: 'no-store' })
-      .then((r) => (r.ok ? (r.json() as Promise<LetterResponse>) : null))
-      .then((d) => {
-        if (!d) return
-        setLetter(d)
-        setTastes(d.tastes)
-      })
-      .catch(() => {})
-    return () => ctrl.abort()
-  }, [member])
 
   // Le formulaire disparaît et la page raccourcit : sans ça, la réponse reste hors de l'écran.
   const answer = useRef<HTMLParagraphElement>(null)
@@ -64,7 +49,7 @@ export function LetterSignup({ source, compact = false, className }: Props) {
     setError(null)
     try {
       const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      const data = (await res.json().catch(() => ({}))) as { error?: string; confirmBy?: string }
+      const data = (await res.json().catch(() => ({}))) as { error?: string; confirmBy?: string } & Partial<LetterResponse>
       if (!res.ok) throw new Error(data.error ?? 'L’inscription n’a pas abouti. Réessaie dans un instant.')
       track('newsletter_signup', { source })
       return data
@@ -79,7 +64,8 @@ export function LetterSignup({ source, compact = false, className }: Props) {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (letter) {
-      if (await send('/api/v2/letter', 'PUT', { subscribe: true, tastes, source: 'site' })) setDone('C’est fait : ta prochaine lettre arrive jeudi.')
+      const saved = await send('/api/v2/letter', 'PUT', { subscribe: true, tastes: letter.tastes, source: 'site' })
+      if (saved) setDone(`C’est fait. ${arrives('prochaine', saved.nextLetter ?? null)}`)
       return
     }
     const value = email.trim()
@@ -98,24 +84,7 @@ export function LetterSignup({ source, compact = false, className }: Props) {
     setDone(data.confirmBy === 'email' ? 'Presque fini : clique sur le lien reçu par e-mail pour confirmer.' : 'C’est noté. On t’écrit très vite pour confirmer.')
   }
 
-  if (done || letter?.status === 'active' || letter?.status === 'paused') {
-    return (
-      <p ref={answer} tabIndex={-1} className={cn('t-body flex items-start gap-2 rounded-xl outline-none bg-accent-soft p-4 font-semibold text-accent', className)} role="status">
-        <Check className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
-        <span>
-          {done ?? (letter?.status === 'paused' ? 'Ta lettre est en pause.' : 'Tu reçois la lettre chaque jeudi.')}
-          {letter && (
-            <>
-              {' '}
-              <Link href="/compte/parametres" className="underline underline-offset-2">
-                Régler mes goûts
-              </Link>
-            </>
-          )}
-        </span>
-      </p>
-    )
-  }
+  if (done || letter?.status === 'active' || letter?.status === 'paused') return <LetterStatusNote ref={answer} text={done ?? undefined} letter={letter} className={className} />
 
   const id = `lettre-${source}`
   return (
@@ -149,13 +118,13 @@ export function LetterSignup({ source, compact = false, className }: Props) {
         <label htmlFor={`${id}-site`}>Site web</label>
         <input id={`${id}-site`} type="text" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
       </div>
-      {open && !(letter && compact) && (
-        <div className={letter ? undefined : 'mt-6'}>
+      {open && !letter && (
+        <div className="mt-6">
           <TastesPicker value={tastes} onChange={setTastes} />
         </div>
       )}
       {(open || letter) && (
-        <button type="submit" disabled={busy} className={cn(primary, 'w-full sm:w-auto', !(letter && compact) && 'mt-6')}>
+        <button type="submit" disabled={busy} className={cn(primary, 'w-full sm:w-auto', !letter && 'mt-6')}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Mail className="h-4 w-4" aria-hidden />}
           Recevoir la lettre
         </button>
@@ -185,7 +154,7 @@ export function LetterBlock({ source, className }: { source: string; className?:
         </h2>
         <p className="t-body mt-2 text-text-secondary">Chaque jeudi, les sorties qui te ressemblent.</p>
       </div>
-      <LetterSignup source={source} compact className="mt-4 md:mt-0" />
+      <LetterSignup source={source} className="mt-4 md:mt-0" />
     </section>
   )
 }

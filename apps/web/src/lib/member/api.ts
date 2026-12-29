@@ -56,7 +56,7 @@ export async function getSessionUser(): Promise<User | null> {
  * Make sure the public.users row exists (FK target of saves, swipes…).
  * `depuis` : la page d'où part l'inscription. Sans elle, le compte naît hors du site, donc dans l'appli.
  */
-export async function ensureUserRow(user: User, depuis = 'appli'): Promise<void> {
+export async function ensureUserRow(user: Pick<User, 'id' | 'email' | 'user_metadata'>, depuis = 'appli'): Promise<void> {
   if (!user.email) return
   const meta = (user.user_metadata ?? {}) as Record<string, unknown>
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : null)

@@ -8,6 +8,7 @@
  */
 import type { CardEvent } from '../events/types'
 import type { BackId, BudgetId, LeaveId } from '../evening/evening'
+import type { Frequency } from '../letter/frequency'
 import type { Tastes } from '../tastes'
 
 /** `night` : de minuit à 4 h, ce qui est encore ouvert ; `evening` : le soir qui vient. */
@@ -139,14 +140,18 @@ export interface AgendaResponse {
 export type LetterStatus = 'none' | 'pending' | 'active' | 'paused' | 'off'
 
 /**
- * GET /api/v2/letter (membre) ; PUT /api/v2/letter {tastes?, subscribe?} (membre).
- * PUT enregistre les goûts (lettre ET « Pour toi »). `subscribe: true` vaut accord
+ * GET /api/v2/letter (membre) ; PUT /api/v2/letter {tastes?, subscribe?, frequency?} (membre).
+ * PUT enregistre les goûts (lettre ET « Pour toi ») et le rythme de la lettre. `subscribe: true` vaut accord
  * explicite, `false` désinscrit, absent = la lettre ne change pas.
  */
 export interface LetterResponse {
   status: LetterStatus
   email: string | null
   tastes: Tastes
+  /** « weekly » tant que rien n'est choisi. */
+  frequency: Frequency
+  /** Jour de la prochaine lettre (« 2027-01-07 ») ; null si elle ne part pas. */
+  nextLetter: string | null
   /** ISO, quand status = 'paused'. */
   pausedUntil: string | null
 }

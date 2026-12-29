@@ -7,7 +7,7 @@ import { filmSlug, foldText } from './fold'
 import { STATEMENT_TIMEOUT_MS, bucketNow, listTitleSql, liveCondition, textMatch, ts, withTimeout } from './query'
 
 export interface Suggestions {
-  venues: Array<{ name: string; slug: string; area: string | null }>
+  venues: Array<{ id: string; name: string; slug: string; area: string | null }>
   categories: Array<{ label: string; href: string }>
   events: Array<{ title: string; href: string; venue: string | null }>
 }
@@ -31,8 +31,8 @@ async function load(q: string): Promise<Suggestions> {
 
   return withStatementTimeout(STATEMENT_TIMEOUT_MS, async (tx) => {
     // Venues by name (the table is small), only those with something coming up.
-    const venueRows = await tx.execute<{ name: string; slug: string; arrondissement: string | null; city: string | null }>(sql`
-      select v.name, v.slug, v.arrondissement, v.city
+    const venueRows = await tx.execute<{ id: string; name: string; slug: string; arrondissement: string | null; city: string | null }>(sql`
+      select v.id, v.name, v.slug, v.arrondissement, v.city
       from venues v
       where v.canonical_venue_id is null
         and ${foldName} like ${pattern}
@@ -67,7 +67,8 @@ async function load(q: string): Promise<Suggestions> {
 
     const rows = Array.isArray(venueRows) ? venueRows : ((venueRows as { rows?: typeof venueRows }).rows ?? [])
     return {
-      venues: (rows as Array<{ name: string; slug: string; arrondissement: string | null; city: string | null }>).map((v) => ({
+      venues: (rows as Array<{ id: string; name: string; slug: string; arrondissement: string | null; city: string | null }>).map((v) => ({
+        id: v.id,
         name: v.name,
         slug: v.slug,
         area: v.arrondissement ?? (v.city && v.city.toLowerCase() !== 'paris' ? v.city : null),
@@ -87,7 +88,7 @@ export function matchCategories(q: string): Suggestions['categories'] {
     .map((c) => ({ label: c.plural, href: `/categories/${c.slug}` }))
 }
 
-const cached = unstable_cache(load, ['suggest-v1'], { revalidate: 900, tags: ['events'] })
+const cached = unstable_cache(load, ['suggest-v2'], { revalidate: 900, tags: ['events'] })
 
 export function getSuggestions(raw: string): Promise<Suggestions> {
   const q = normalizeSuggestQuery(raw)

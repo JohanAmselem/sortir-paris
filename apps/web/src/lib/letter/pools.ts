@@ -8,7 +8,8 @@ import { queryEvents, queryEventsNow } from '@/lib/events/query'
 import { MUSIC_CATEGORIES } from '@/lib/tastes'
 import type { EventQuery } from '@/lib/events/types'
 import type { LetterPools, Pool } from './compose'
-import { letterWindows } from './schedule'
+import type { Frequency } from './frequency'
+import { issueOf, letterWindows, periodDays } from './schedule'
 
 /** Lectures simultanées : le pool de connexions sert aussi les visiteurs. */
 const PARALLEL = 4
@@ -47,12 +48,13 @@ export async function loadPool(keys: string[], base: EventQuery, read = queryEve
 const FRESH_DAYS = 7
 const YEAR_KEYS = /^(cat:(concerts|festivals|spectacles|theatre|danse|expos|sport)|genre:)/
 
-export async function loadLetterPools(keys: string[], now: Date): Promise<{ pools: LetterPools; failed: string[] }> {
-  const w = letterWindows(now)
+export async function loadLetterPools(keys: string[], now: Date, frequency: Frequency = 'weekly'): Promise<{ pools: LetterPools; failed: string[] }> {
+  const w = letterWindows(now, frequency)
   const fresh: EventQuery = { seenWithinDays: FRESH_DAYS, bookable: true, sort: 'relevance' }
-  const week = await loadPool(keys, { ...fresh, when: w.week, excludeOngoing: false, withImage: true, limit: 100 }, queryEventsNow)
-  const month = await loadPool(keys, { ...fresh, when: w.month, excludeOngoing: true, limit: 60 }, queryEventsNow)
+  const period = await loadPool(keys, { ...fresh, when: w.period, excludeOngoing: false, withImage: true, limit: 100 }, queryEventsNow)
+  const next = await loadPool(keys, { ...fresh, when: w.next, excludeOngoing: true, limit: 60 }, queryEventsNow)
   const year = await loadPool(keys.filter((k) => YEAR_KEYS.test(k)), { ...fresh, when: w.year, excludeOngoing: true, signatureOnly: true, limit: 40 }, queryEventsNow)
-  const ending = await loadPool(keys, { ...fresh, runsOnly: true, ongoingOnly: true, runsEndingWithinDays: 14, limit: 40 }, queryEventsNow)
-  return { pools: { week, month, year, ending }, failed: [...week.failed, ...month.failed, ...year.failed, ...ending.failed] }
+  // « Bientôt fini » : ce qui s'arrête avant la lettre suivante, deux semaines au moins.
+  const ending = await loadPool(keys, { ...fresh, runsOnly: true, ongoingOnly: true, runsEndingWithinDays: Math.max(14, periodDays(frequency, issueOf(now))), limit: 40 }, queryEventsNow)
+  return { pools: { period, next, year, ending }, failed: [...period.failed, ...next.failed, ...year.failed, ...ending.failed] }
 }

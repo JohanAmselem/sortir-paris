@@ -53,6 +53,7 @@ export {
   tastesSummary,
 } from '../../../web/src/lib/tastes'
 export type { Tastes, Budget } from '../../../web/src/lib/tastes'
+export { cleanFrequency, frequencyMeta } from '../../../web/src/lib/letter/frequency'
 export { buildEventParams } from '../../../web/src/lib/events/params'
 export { containsBlockedWords, BLOCKED_REVIEW_MESSAGE } from '../../../web/src/lib/review-moderation'
 export { agendaState, countLabel, understoodChips } from '../../../web/src/lib/agenda-view'

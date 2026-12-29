@@ -44,6 +44,11 @@ export const newsletterSubscribers = pgTable('newsletter_subscribers', {
   family: boolean('family').default(false).notNull(),
   zones: text('zones').array().default([]).notNull(),
   budget: text('budget').default('any').notNull(),
+  /** 'weekly' | 'biweekly' | 'monthly' (sql/0022). */
+  frequency: text('frequency').default('weekly').notNull(),
+  /** Lieux et artistes choisis sans compte ; un membre garde sa liste dans user_follows. */
+  venueIds: uuid('venue_ids').array().default([]).notNull(),
+  artists: text('artists').array().default([]).notNull(),
   consentAt: timestamp('consent_at', { withTimezone: true }),
   consentText: text('consent_text'),
   pausedUntil: timestamp('paused_until', { withTimezone: true }),

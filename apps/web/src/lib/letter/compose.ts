@@ -62,6 +62,23 @@ export function sameOutingKey(e: CardEvent): string {
   return title || e.id
 }
 
+/** Des mots qui ne distinguent rien dans un titre. */
+const COMMON = new Set(['concert', 'concerts', 'soiree', 'soirees', 'spectacle', 'spectacles', 'live', 'show', 'paris', 'grand', 'grande', 'nouvel', 'nouvelle', 'avec', 'des', 'les', 'une', 'pour', 'sur', 'aux'])
+/**
+ * Une date annoncée par deux sources sous deux titres (le réveillon d'un club) : même lieu, même minute, mêmes mots distinctifs.
+ * Deux spectacles à la même heure dans un lieu à plusieurs salles restent deux sorties.
+ */
+function sameDateKey(e: CardEvent): string | null {
+  if (!e.timeKnown || !e.venue?.slug) return null
+  const place = new Set(foldText(e.venue.name).split(/[^a-z0-9]+/))
+  const words = foldText(e.title).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !/^20\d\d$/.test(w) && !COMMON.has(w) && !place.has(w))
+  return words.length ? `${e.venue.slug}@${e.startDate}#${[...new Set(words)].sort().join(' ')}` : null
+}
+const keysOf = (e: CardEvent) => [e.id, sameOutingKey(e), sameDateKey(e)].filter((k): k is string => k !== null)
+/** Déjà pris, sous ce numéro, ce titre ou cette date. */
+const has = (taken: Set<string>, e: CardEvent) => keysOf(e).some((k) => taken.has(k))
+const take = (taken: Set<string>, e: CardEvent) => keysOf(e).forEach((k) => taken.add(k))
+
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
 
 const LIKED: Record<string, string> = {
@@ -111,16 +128,14 @@ export function pick(pool: Pool, keys: string[], t: Tastes, zones: string[], opt
       if ((perList.get(q.key) ?? 0) >= perCategory) continue
       while (q.i < q.list.length) {
         const e = q.list[q.i++]
-        const same = sameOutingKey(e)
-        if (opts.taken.has(e.id) || opts.taken.has(same)) continue
+        if (has(opts.taken, e)) continue
         if (opts.withImage && !e.imageUrl) continue
         if ((q.key.startsWith('genre:') || q.key === 'cat:concerts') && isSeason(e)) continue
         if (opts.now && effectiveEnd(e) <= opts.now) continue
         if (!fitsBudget(e, t) || !inZone(e, zones)) continue
         const venue = e.venue?.slug ?? e.id
         if ((perVenue.get(venue) ?? 0) >= 2) continue
-        opts.taken.add(e.id)
-        opts.taken.add(same)
+        take(opts.taken, e)
         perVenue.set(venue, (perVenue.get(venue) ?? 0) + 1)
         perList.set(q.key, (perList.get(q.key) ?? 0) + 1)
         out.push({ ...e, reason: reasonFor(e, q.key, t) })
@@ -147,26 +162,30 @@ export function pickWidening(pool: Pool, keys: string[], t: Tastes, min: number,
 // ── La lettre ───────────────────────────────────────────────────────────────
 
 export interface LetterPools {
-  week: Pool
-  month: Pool
+  /** Jusqu'à la lettre suivante : 7 jours, 14 jours ou le mois. */
+  period: Pool
+  /** Les quatre semaines d'après. */
+  next: Pool
   year: Pool
   ending: Pool
 }
 
 export interface LetterContent {
-  week: CardEvent[]
-  /** Les mieux classées de la semaine, dans l'ordre : l'une d'elles ouvre l'objet du mail. */
+  period: CardEvent[]
+  /** Les mieux classées de la période, dans l'ordre : l'une d'elles ouvre l'objet du mail. */
   lead: CardEvent[]
   /** Jusqu'où on est allé chercher « Ta semaine ». */
   reach: Reach
-  month: CardEvent[]
+  next: CardEvent[]
   year: CardEvent[]
-  artists: CardEvent[]
+  /** Nouvelles dates des lieux et des artistes suivis : elles ouvrent la lettre. */
+  followed: CardEvent[]
   ending: CardEvent[]
   discovery: CardEvent | null
 }
 
-export const LETTER_SIZES = { week: 8, month: 4, year: 3, artists: 4, ending: 2 }
+/** Le même nombre de sorties à tous les rythmes : une lettre mensuelle ne doit pas s'allonger. */
+export const LETTER_SIZES = { period: 8, next: 4, year: 3, followed: 4, ending: 2 }
 /** En dessous, la lettre n'a pas d'intérêt : on ne l'envoie pas. */
 export const MIN_LETTER_EVENTS = 4
 
@@ -176,44 +195,42 @@ const isSeason = (e: CardEvent) => isLongRun(e) && new Date(e.endDate!).getTime(
 const datedFirst = (a: CardEvent, b: CardEvent) => Number(isLongRun(a)) - Number(isLongRun(b)) || byDate(a, b)
 const byDate = (a: CardEvent, b: CardEvent) => a.startDate.localeCompare(b.startDate) || a.id.localeCompare(b.id)
 
-export function composeLetter(pools: LetterPools, t: Tastes, opts: { sentIds?: string[]; artists?: CardEvent[]; now?: Date } = {}): LetterContent {
+export function composeLetter(pools: LetterPools, t: Tastes, opts: { sentIds?: string[]; followed?: CardEvent[]; now?: Date } = {}): LetterContent {
   const taken = new Set(opts.sentIds ?? [])
   const keys = poolKeys(t)
   const { now } = opts
 
-  // Les artistes suivis d'abord : c'est ce que la personne a demandé le plus précisément.
-  const artists: CardEvent[] = []
-  for (const e of opts.artists ?? []) {
-    const same = sameOutingKey(e)
-    if (artists.length >= LETTER_SIZES.artists || taken.has(e.id) || taken.has(same)) continue
-    taken.add(e.id)
-    taken.add(same)
-    artists.push(e)
+  // Les lieux et les artistes suivis d'abord : c'est ce que la personne a demandé le plus précisément.
+  const followed: CardEvent[] = []
+  for (const e of opts.followed ?? []) {
+    if (followed.length >= LETTER_SIZES.followed || has(taken, e)) continue
+    take(taken, e)
+    followed.push(e)
   }
 
-  const week = pickWidening(pools.week, keys, t, 6, { max: LETTER_SIZES.week, taken, now, withImage: true })
+  const period = pickWidening(pools.period, keys, t, 6, { max: LETTER_SIZES.period, taken, now, withImage: true })
   const ending = pickWidening(pools.ending, keys, t, 1, { max: LETTER_SIZES.ending, taken, now })
-  const month = pickWidening(pools.month, keys, t, 3, { max: LETTER_SIZES.month, taken, now, perCategory: 2 })
+  const next = pickWidening(pools.next, keys, t, 3, { max: LETTER_SIZES.next, taken, now, perCategory: 2 })
   // Les grandes dates se passent dans les grandes salles : le quartier ne compte pas.
   const year = pick(pools.year, keys, t, [], { max: LETTER_SIZES.year, taken, now, perCategory: 2 })
 
-  const known = new Set([...t.categories, ...week.events.map((e) => e.category?.slug ?? '')])
+  const known = new Set([...t.categories, ...period.events.map((e) => e.category?.slug ?? '')])
   if (t.genres.length) MUSIC_CATEGORIES.forEach((c) => known.add(c))
   const others = DEFAULT_CATEGORIES.filter((c) => !known.has(c)).map((c) => `cat:${c}`)
-  const discovery = pick(pools.week, others, { ...t, categories: [], genres: [] }, [], { max: 1, taken, now, withImage: true })[0] ?? null
+  const discovery = pick(pools.period, others, { ...t, categories: [], genres: [] }, [], { max: 1, taken, now, withImage: true })[0] ?? null
 
   return {
-    lead: week.events.slice(0, 4),
-    week: week.events.sort(datedFirst),
-    reach: week.reach,
-    month: month.events.sort(byDate),
+    lead: period.events.slice(0, 4),
+    period: period.events.sort(datedFirst),
+    reach: period.reach,
+    next: next.events.sort(byDate),
     year: year.sort(byDate),
-    artists: artists.sort(byDate),
+    followed: followed.sort(byDate),
     ending: ending.events.sort((a, b) => (a.endDate ?? '').localeCompare(b.endDate ?? '')),
     discovery: discovery ? { ...discovery, reason: null } : null,
   }
 }
 
 export function letterEvents(c: LetterContent): CardEvent[] {
-  return [...c.week, ...c.month, ...c.year, ...c.artists, ...c.ending, ...(c.discovery ? [c.discovery] : [])]
+  return [...c.period, ...c.next, ...c.year, ...c.followed, ...c.ending, ...(c.discovery ? [c.discovery] : [])]
 }

@@ -29,7 +29,7 @@ export type FollowResult =
   | { ok: false; status: 400 | 404; error: string }
 
 /** Follow a venue (its canonical one) or an artist / work. Idempotent; keeps MAX_FOLLOWS. */
-export async function createFollow(user: User, input: FollowInput): Promise<FollowResult> {
+export async function createFollow(user: Pick<User, 'id' | 'email' | 'user_metadata'>, input: FollowInput): Promise<FollowResult> {
   let values: typeof userFollows.$inferInsert
   if (input.kind === 'venue') {
     const [v] = await withStatementTimeout(STATEMENT_TIMEOUT_MS, (tx) =>

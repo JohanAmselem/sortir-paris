@@ -5,6 +5,7 @@ import { getDeadlines } from '@/lib/deadlines'
 import { DayGuard } from '@/components/home/day-guard'
 import { HomeTop } from '@/components/home/home-top'
 import { VerifiedTonight } from '@/components/home/verified-tonight'
+import { LetterInvite } from '@/components/letter/letter-invite'
 import { DataUnavailable, EventList, EventRail, SectionHeader } from '@/components/events/blocks'
 import { EventImage } from '@/components/ui/event-image'
 import { bookEarly, getHomeV2 } from '@/lib/home-v2'
@@ -114,6 +115,8 @@ export default async function HomePage() {
       <HomeTop key={day} initial={{ when: home.when, picks: home.picks, count: home.count, ongoing: home.ongoing, picksTitle: home.picksTitle }} dateLines={dateLines(now)} nowIso={now.toISOString()} failed={failed} />
       {failed && <DataUnavailable className="mx-4 mt-6" />}
       <VerifiedTonight list={verified} now={now} />
+
+      <LetterInvite />
 
       <ForYou />
 

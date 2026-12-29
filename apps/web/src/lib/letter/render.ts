@@ -10,11 +10,12 @@ import { isOptimizedImage } from '../image-hosts'
 import { formatLongDay, formatShortDay, formatTime, isLongRun, parisNightDay } from '../paris-time'
 import { hasTastes, tastesSummary, type Tastes } from '../tastes'
 import { letterEvents, type LetterContent } from './compose'
+import { frequencyMeta, type Frequency } from './frequency'
 import type { CardEvent } from '../events/types'
 
 export interface LetterLinks {
   absoluteUrl: (path: string) => string
-  /** Page de gestion sans mot de passe (goûts, pause, désinscription). */
+  /** Page de gestion sans mot de passe (goûts, rythme, pause, désinscription). */
   manageUrl: string
   /** « Voir toutes mes sorties » : l'Agenda filtré. */
   allUrl: string
@@ -91,9 +92,9 @@ function subjectBit(e: CardEvent, now: Date): string {
 /** « Jazz Meeting samedi, Cézanne jusqu’au 17 janv. 2027 et 6 autres idées ». */
 export function letterSubject(c: LetterContent, now: Date): string {
   const all = letterEvents(c)
-  const first = c.artists[0] ?? c.lead.find((e) => fits(e) && !isLongRun(e)) ?? c.lead.find(fits) ?? c.lead[0] ?? all[0]
-  if (!first) return 'Tes sorties de la semaine à Paris'
-  const others = [...c.ending, ...c.week, ...c.month].filter((e) => e.id !== first.id && e.category?.slug !== first.category?.slug)
+  const first = c.followed[0] ?? c.lead.find((e) => fits(e) && !isLongRun(e)) ?? c.lead.find(fits) ?? c.lead[0] ?? all[0]
+  if (!first) return 'Tes sorties à Paris'
+  const others = [...c.ending, ...c.period, ...c.next].filter((e) => e.id !== first.id && e.category?.slug !== first.category?.slug)
   const second = others.find(fits) ?? others[0] ?? all.find((e) => e.id !== first.id)
   const rest = all.length - (second ? 2 : 1)
   const bits = [subjectBit(first, now), second ? subjectBit(second, now) : null].filter(Boolean).join(', ')
@@ -132,30 +133,32 @@ function itemText(e: CardEvent, now: Date, links: LetterLinks): string[] {
   return [`- ${e.title}`, `  ${whenLine(e, now)}${meta ? ` · ${meta}` : ''}`, `  ${links.absoluteUrl(pathOf(e))}`]
 }
 
-export function renderLetter(c: LetterContent, tastes: Tastes, links: LetterLinks, now: Date): RenderedLetter {
+export function renderLetter(c: LetterContent, tastes: Tastes, links: LetterLinks, now: Date, frequency: Frequency = 'weekly'): RenderedLetter {
   const subject = letterSubject(c, now)
+  const rhythm = frequencyMeta(frequency)
   const reach =
     tastes.zones.length && c.reach !== 'zone'
       ? c.reach === 'near'
-        ? 'Peu de choix dans tes quartiers cette semaine : on a regardé juste à côté.'
-        : 'Peu de choix dans tes quartiers cette semaine : on a cherché dans tout Paris.'
+        ? `Peu de choix dans tes quartiers ${rhythm.period} : on a regardé juste à côté.`
+        : `Peu de choix dans tes quartiers ${rhythm.period} : on a cherché dans tout Paris.`
       : null
   const sections: Array<{ title: string; note?: string | null; list: CardEvent[]; picture: boolean }> = [
-    { title: 'Tes artistes', note: 'Nouvelles dates à Paris.', list: c.artists, picture: true },
-    { title: 'Ta semaine', note: reach, list: c.week, picture: true },
+    { title: 'Tes lieux et tes artistes', note: 'Nouvelles dates à Paris.', list: c.followed, picture: true },
+    { title: rhythm.section, note: reach, list: c.period, picture: true },
     { title: 'Bientôt fini', list: c.ending, picture: false },
-    { title: 'Les semaines à venir', list: c.month, picture: false },
+    { title: 'Les semaines à venir', list: c.next, picture: false },
     { title: 'À réserver cette année', list: c.year, picture: false },
     { title: 'Pour changer', note: 'Hors de tes habitudes, au cas où.', list: c.discovery ? [c.discovery] : [], picture: true },
   ].filter((s) => s.list.length)
 
   const total = letterEvents(c).length
-  const summary = hasTastes(tastes) ? `Selon tes goûts : ${tastesSummary(tastes)}` : 'Tu n’as pas encore choisi tes goûts : voici un peu de tout.'
+  const summary = hasTastes(tastes) ? `Selon tes goûts, ${rhythm.every} : ${tastesSummary(tastes)}` : 'Tu n’as pas encore choisi tes goûts : voici un peu de tout.'
   const preheader = `${total} idées de sorties à Paris, choisies pour toi.`
   const manage = (action: string) => `${links.manageUrl}${links.manageUrl.includes('?') ? '&' : '?'}action=${action}`
   const footer = [
     { label: 'Changer mes goûts', url: manage('gouts') },
     { label: 'Moins de ça', url: manage('moins') },
+    { label: 'Changer le rythme', url: manage('rythme') },
     { label: 'Une pause d’un mois', url: manage('pause') },
     { label: 'Me désinscrire', url: manage('stop') },
   ]
@@ -170,7 +173,7 @@ export function renderLetter(c: LetterContent, tastes: Tastes, links: LetterLink
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="page" style="background:#f4f2f8"><tr><td align="center" style="padding:20px 10px">',
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="card" style="max-width:600px;background:#ffffff;border-radius:16px"><tr><td style="padding:26px 20px">',
     `<div class="ink" style="${FONT};font-size:13px;font-weight:800;letter-spacing:.16em;color:#17141f">LA LETTRE PANAME</div>`,
-    `<h1 class="ink" style="${FONT};font-size:26px;line-height:1.2;margin:12px 0 6px;color:#17141f">Tes sorties de la semaine</h1>`,
+    `<h1 class="ink" style="${FONT};font-size:26px;line-height:1.2;margin:12px 0 6px;color:#17141f">${rhythm.title}</h1>`,
     `<p class="soft" style="${FONT};font-size:14px;line-height:1.5;color:#5b5668;margin:0">${escapeHtml(summary)}. <a href="${escapeHtml(manage('gouts'))}" class="accent" style="color:#6a3fd6">${hasTastes(tastes) ? 'Changer' : 'Choisir mes goûts'}</a></p>`,
     ...sections.map((s) =>
       [
@@ -183,7 +186,7 @@ export function renderLetter(c: LetterContent, tastes: Tastes, links: LetterLink
     ),
     `<div style="text-align:center;padding:26px 0 6px"><a href="${escapeHtml(links.allUrl)}" class="btn" style="${FONT};display:inline-block;background:#17141f;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:999px">Voir toutes mes sorties</a></div>`,
     '</td></tr></table>',
-    `<p class="soft" style="${FONT};max-width:560px;font-size:12px;line-height:1.7;color:#5b5668;margin:18px auto 0">Tu reçois cette lettre chaque jeudi parce que tu l’as demandée sur Paname Club. Vérifie l’horaire et le prix auprès de l’organisateur avant de partir.<br>`,
+    `<p class="soft" style="${FONT};max-width:560px;font-size:12px;line-height:1.7;color:#5b5668;margin:18px auto 0">Tu reçois cette lettre ${rhythm.every} parce que tu l’as demandée sur Paname Club. Vérifie l’horaire et le prix auprès de l’organisateur avant de partir.<br>`,
     footer.map((l) => `<a href="${escapeHtml(l.url)}" class="soft" style="color:#5b5668">${escapeHtml(l.label)}</a>`).join(' · '),
     '</p></td></tr></table></body></html>',
   ].join('')
@@ -195,7 +198,7 @@ export function renderLetter(c: LetterContent, tastes: Tastes, links: LetterLink
     ...sections.flatMap((s) => [s.title.toUpperCase(), ...(s.note ? [s.note] : []), ...s.list.flatMap((e) => itemText(e, now, links)), '']),
     `Voir toutes mes sorties : ${links.allUrl}`,
     '',
-    'Tu reçois cette lettre chaque jeudi parce que tu l’as demandée sur Paname Club.',
+    `Tu reçois cette lettre ${rhythm.every} parce que tu l’as demandée sur Paname Club.`,
     ...footer.map((l) => `${l.label} : ${l.url}`),
   ].join('\n')
 

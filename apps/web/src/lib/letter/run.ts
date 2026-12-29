@@ -9,39 +9,42 @@
 import 'server-only'
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import { db, ingestionLogs, newsletterDeliveries, newsletterSubscribers } from '@sortir/db'
-import { getFollowFeed } from '@/lib/member/follows'
 import { maskEmail } from '@/lib/alerts-collect'
 import { sendMessage } from '@/lib/email'
 import { absoluteUrl, SITE_NAME } from '@/lib/site'
 import { tastesToParams, type Tastes } from '@/lib/tastes'
 import type { CardEvent } from '@/lib/events/types'
 import { composeLetter, DEFAULT_CATEGORIES, letterEvents, MIN_LETTER_EVENTS, poolKeys, type LetterPools } from './compose'
+import { followedDates, newSince, type LetterFollow } from './followed'
+import { followsOf, loadNewDates } from './follows'
+import { cleanFrequency, FREQUENCIES, type Frequency } from './frequency'
 import { loadLetterPools } from './pools'
 import { renderLetter, type RenderedLetter } from './render'
-import { isLetterTime, issueOf } from './schedule'
-import { flagOn, subscriberTastes, type Subscriber } from './store'
+import { isFirstThursday, isLetterTime, issueOf, letterWindows } from './schedule'
+import { flagOn, letterGone, subscriberTastes, type Subscriber } from './store'
 
 const MAX_PER_RUN = 400
 const SPACING_MS = 550
 const TIME_BUDGET_MS = 240_000
 /** Une réservation plus vieille que ça vient d'un passage interrompu : on la reprend. */
 const STUCK_MS = 15 * 60_000
-/** Sorties des 4 dernières lettres : jamais reproposées. */
+/** Sorties des 4 dernières lettres reçues : jamais reproposées. Quatre mois et demi suffisent, même une fois par mois. */
 const MEMORY_ISSUES = 4
+const MEMORY_DAYS = MEMORY_ISSUES * 35 + 1
 const MIN_FRESH_SOURCES = 5
 
 export const letterFrom = () => process.env.LETTER_FROM || process.env.NEWSLETTER_FROM || `${SITE_NAME} <newsletter@panameclub.fr>`
 export const manageUrl = (token: string) => absoluteUrl(`/newsletter/gerer?token=${token}`)
 const oneClickUrl = (token: string) => absoluteUrl(`/api/newsletter/unsubscribe?token=${token}`)
 
-/** « Voir toutes mes sorties » : l'Agenda de la semaine, filtré. */
-export function agendaUrl(t: Tastes): string {
+/** « Voir toutes mes sorties » : l'Agenda de la période, filtré. */
+export function agendaUrl(t: Tastes, now: Date, frequency: Frequency = 'weekly'): string {
   const p = tastesToParams(t)
   p.delete('fam')
   // L'Agenda croise ses filtres : « en famille » seul filtre, en plus d'autres goûts il viderait la liste.
   if (t.family && !t.categories.length && !t.genres.length) p.set('mood', 'en-famille')
   if (t.genres.length && !t.categories.length) p.set('cat', 'concerts')
-  p.set('when', 'week')
+  p.set('when', frequency === 'weekly' ? 'week' : letterWindows(now, frequency).period)
   return absoluteUrl(`/agenda?${p}`)
 }
 
@@ -55,21 +58,6 @@ export async function catalogueFresh(now: Date): Promise<{ ok: boolean; sources:
   return { ok: sources >= MIN_FRESH_SOURCES, sources }
 }
 
-/** Nouvelles dates des artistes suivis, ajoutées depuis la dernière lettre (membres). */
-async function artistDates(userId: string | null, now: Date): Promise<CardEvent[]> {
-  if (!userId) return []
-  try {
-    const feed = await getFollowFeed(userId)
-    const since = new Date(now.getTime() - 7 * 86400_000).toISOString()
-    return feed.groups
-      .filter((g) => g.follow.kind === 'artist')
-      .flatMap((g) => g.matches.filter((m) => m.addedAt >= since).slice(0, 2).map((m) => ({ ...m.event, reason: `Tu suis ${g.follow.label}` })))
-  } catch (err) {
-    console.error('[letter] follows failed', err)
-    return []
-  }
-}
-
 export interface BuiltLetter extends RenderedLetter {
   eventIds: string[]
 }
@@ -77,22 +65,28 @@ export interface BuiltLetter extends RenderedLetter {
 export function buildLetter(
   pools: LetterPools,
   tastes: Tastes,
-  opts: { token: string; now: Date; sentIds?: string[]; artists?: CardEvent[] }
+  opts: { token: string; now: Date; sentIds?: string[]; followed?: CardEvent[]; frequency?: Frequency }
 ): BuiltLetter | null {
-  const content = composeLetter(pools, tastes, { sentIds: opts.sentIds, artists: opts.artists, now: opts.now })
+  const content = composeLetter(pools, tastes, { sentIds: opts.sentIds, followed: opts.followed, now: opts.now })
   const list = letterEvents(content)
   if (list.length < MIN_LETTER_EVENTS) return null
-  const mail = renderLetter(content, tastes, { absoluteUrl, manageUrl: manageUrl(opts.token), allUrl: agendaUrl(tastes) }, opts.now)
+  const mail = renderLetter(content, tastes, { absoluteUrl, manageUrl: manageUrl(opts.token), allUrl: agendaUrl(tastes, opts.now, opts.frequency) }, opts.now, opts.frequency)
   return { ...mail, eventIds: list.map((e) => e.id) }
 }
 
 /** Toutes les listes utiles pour ces abonnés (la découverte pioche dans les catégories par défaut). */
 const keysFor = (list: Tastes[]) => [...new Set([...DEFAULT_CATEGORIES.map((c) => `cat:${c}`), ...list.flatMap(poolKeys)])]
 
-/** Aperçu ou essai : une lettre pour des goûts donnés, sans rien écrire. */
-export async function previewLetter(tastes: Tastes, now = new Date(), userId: string | null = null): Promise<BuiltLetter | null> {
-  const [{ pools }, artists] = await Promise.all([loadLetterPools(keysFor([tastes]), now), artistDates(userId, now)])
-  return buildLetter(pools, tastes, { token: '0'.repeat(64), now, artists })
+/** Assez pour que les sorties déjà envoyées ne vident pas la rubrique : composeLetter en garde quatre. */
+const FOLLOWED_CANDIDATES = 24
+const datesFor = (follows: LetterFollow[], dates: Awaited<ReturnType<typeof loadNewDates>>, last: string | null, now: Date) =>
+  followedDates(follows, dates, newSince(last, now), now, FOLLOWED_CANDIDATES)
+
+/** Aperçu ou essai : une lettre pour des goûts, un rythme et une liste donnés, sans rien écrire. */
+export async function previewLetter(tastes: Tastes, opts: { now?: Date; frequency?: Frequency; follows?: LetterFollow[] } = {}): Promise<BuiltLetter | null> {
+  const { now = new Date(), frequency = 'weekly', follows = [] } = opts
+  const [{ pools }, dates] = await Promise.all([loadLetterPools(keysFor([tastes]), now, frequency), loadNewDates(follows, now)])
+  return buildLetter(pools, tastes, { token: '0'.repeat(64), now, frequency, followed: datesFor(follows, dates, null, now) })
 }
 
 export interface LetterStats {
@@ -112,6 +106,18 @@ export interface LetterStats {
 const reservable = (now: Date) =>
   or(eq(newsletterDeliveries.status, 'failed'), and(eq(newsletterDeliveries.status, 'reserved'), lt(newsletterDeliveries.createdAt, new Date(now.getTime() - STUCK_MS))))
 
+/** Qui reçoit une lettre ce jeudi : la même règle que `isDue`, en SQL pour ne lire que les abonnés du jour. */
+const dueThisThursday = (issue: string) =>
+  or(
+    eq(newsletterSubscribers.frequency, 'weekly'),
+    isFirstThursday(issue) ? eq(newsletterSubscribers.frequency, 'monthly') : undefined,
+    and(
+      eq(newsletterSubscribers.frequency, 'biweekly'),
+      sql`not exists (select 1 from newsletter_deliveries prev where prev.subscriber_id = ${newsletterSubscribers.id}
+        and prev.issue < ${issue}::date and prev.issue > ${issue}::date - 14 and prev.status in ('sent', 'reserved'))`
+    )
+  )
+
 async function dueSubscribers(issue: string, now: Date): Promise<Subscriber[]> {
   const rows = await db
     .select({ s: newsletterSubscribers })
@@ -122,7 +128,8 @@ async function dueSubscribers(issue: string, now: Date): Promise<Subscriber[]> {
         eq(newsletterSubscribers.confirmed, true),
         eq(newsletterSubscribers.unsubscribed, false),
         or(isNull(newsletterSubscribers.pausedUntil), lte(newsletterSubscribers.pausedUntil, now)),
-        or(isNull(newsletterDeliveries.subscriberId), reservable(now))
+        or(isNull(newsletterDeliveries.subscriberId), reservable(now)),
+        dueThisThursday(issue)
       )
     )
     .orderBy(asc(newsletterSubscribers.createdAt), asc(newsletterSubscribers.id))
@@ -165,31 +172,55 @@ export async function runLetter(opts: { dryRun: boolean; now?: Date }): Promise<
   stats.due = due.length
   if (!due.length) return stats
 
-  const { pools, failed } = await loadLetterPools(keysFor(due.map(subscriberTastes)), now)
-  // Une lettre incomplète ne se rattrape pas : mieux vaut attendre le passage suivant.
-  if (failed.length) return { ...stats, ok: false, skipped: 'catalogue_error' }
+  // Une réserve par rythme : la lettre du mois ne regarde pas les mêmes jours que celle de la semaine.
+  const pools = new Map<Frequency, LetterPools>()
+  for (const { value } of FREQUENCIES) {
+    const mine = due.filter((s) => cleanFrequency(s.frequency) === value)
+    if (!mine.length) continue
+    const loaded = await loadLetterPools(keysFor(mine.map(subscriberTastes)), now, value)
+    // Une lettre incomplète ne se rattrape pas : mieux vaut attendre le passage suivant.
+    if (loaded.failed.length) return { ...stats, ok: false, skipped: 'catalogue_error' }
+    pools.set(value, loaded.pools)
+  }
+  let follows: Map<string, LetterFollow[]>
+  let dates: Awaited<ReturnType<typeof loadNewDates>>
+  try {
+    follows = await followsOf(due)
+    dates = await loadNewDates([...follows.values()].flat(), now)
+  } catch (err) {
+    console.error('[letter] follows failed', err)
+    return { ...stats, ok: false, skipped: 'catalogue_error' }
+  }
 
   const history = await db
-    .select({ id: newsletterDeliveries.subscriberId, eventIds: newsletterDeliveries.eventIds })
+    .select({ id: newsletterDeliveries.subscriberId, issue: newsletterDeliveries.issue, eventIds: newsletterDeliveries.eventIds })
     .from(newsletterDeliveries)
     .where(
       and(
         inArray(newsletterDeliveries.subscriberId, due.map((s) => s.id)),
+        letterGone,
         lt(newsletterDeliveries.issue, issue),
-        gte(newsletterDeliveries.issue, issueOf(new Date(now.getTime() - (MEMORY_ISSUES * 7 + 1) * 86400_000)))
+        gte(newsletterDeliveries.issue, issueOf(new Date(now.getTime() - MEMORY_DAYS * 86400_000)))
       )
     )
     .orderBy(desc(newsletterDeliveries.issue))
-  const sentBefore = new Map<string, string[]>()
-  for (const h of history) sentBefore.set(h.id, [...(sentBefore.get(h.id) ?? []), ...h.eventIds])
+  const before = new Map<string, typeof history>()
+  for (const h of history) before.set(h.id, [...(before.get(h.id) ?? []), h])
 
   for (const s of due) {
     if (Date.now() - started > TIME_BUDGET_MS) {
       stats.stoppedEarly = true
       break
     }
-    const tastes = subscriberTastes(s)
-    const letter = buildLetter(pools, tastes, { token: s.manageToken, now, sentIds: sentBefore.get(s.id), artists: await artistDates(s.userId, now) })
+    const frequency = cleanFrequency(s.frequency)
+    const past = before.get(s.id) ?? []
+    const letter = buildLetter(pools.get(frequency)!, subscriberTastes(s), {
+      token: s.manageToken,
+      now,
+      frequency,
+      sentIds: past.slice(0, MEMORY_ISSUES).flatMap((h) => h.eventIds),
+      followed: datesFor(follows.get(s.id) ?? [], dates, past[0]?.issue ?? null, now),
+    })
     if (opts.dryRun) {
       if (!letter) stats.tooFew++
       else (stats.preview ??= []).push({ to: maskEmail(s.email), subject: letter.subject, events: letter.eventIds.length })

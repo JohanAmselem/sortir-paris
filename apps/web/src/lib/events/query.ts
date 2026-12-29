@@ -70,6 +70,13 @@ export function liveCondition(now: Date): SQL {
   )!
 }
 
+/** Ni complet, ni lien de billetterie mort. */
+const ticketsLeft = (now: Date): SQL =>
+  sql`(not (${events.ticketShown} = 'sold_out' and coalesce(${events.ticketShownAt}, '-infinity') > ${ts(new Date(now.getTime() - TICKET_MAX_AGE_DAYS * 86400_000))}) and ${events.linkFailures} < ${LINK_DEAD_AFTER})`
+
+/** Une vraie sortie, encore à venir et qu'on peut réserver : ce qu'on propose dans un e-mail. */
+export const proposable = (now: Date): SQL => and(liveCondition(now), sql`${events.nature} in ${PICKABLE_NATURES}`, ticketsLeft(now))!
+
 /**
  * An event belongs to a window when it starts inside it, or when it already
  * started and is still running: long runs (exhibitions) for windows that accept
@@ -217,7 +224,7 @@ function relevanceSql(now: Date, start: SQL, signatureIds: string[]): SQL {
   )`
 }
 
-const cardColumns = {
+export const cardColumns = {
   id: events.id,
   slug: events.slug,
   title: events.title,
@@ -377,10 +384,7 @@ export function buildConditions(
   if (query.sureSession) conds.push(sql`(not ${isLongRunSql} or ${events.daysKnown} <> 'unknown')`)
   if (query.runsOnly) conds.push(isLongRunSql)
   if (query.notStarted) conds.push(sql`${start} > ${ts(now)}`)
-  if (query.bookable) {
-    conds.push(sql`not (${events.ticketShown} = 'sold_out' and coalesce(${events.ticketShownAt}, '-infinity') > ${ts(new Date(now.getTime() - TICKET_MAX_AGE_DAYS * 86400_000))})`)
-    conds.push(sql`${events.linkFailures} < ${LINK_DEAD_AFTER}`)
-  }
+  if (query.bookable) conds.push(ticketsLeft(now))
   if (query.hour) {
     // Une soirée va de 5 h à 5 h : « après 22 h » compte aussi un DJ à 0 h 30. Sans heure connue, on ne promet rien.
     const night = (m: number) => (m + 1440 - 300) % 1440

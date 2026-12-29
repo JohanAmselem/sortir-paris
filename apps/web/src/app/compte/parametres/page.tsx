@@ -1,7 +1,10 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireUser } from '@/lib/member/api'
+import { asLetterFollow, type LetterFollow } from '@/lib/letter/followed'
+import { knownVenues } from '@/lib/letter/lists'
 import { memberLetter } from '@/lib/letter/store'
+import { listFollows } from '@/lib/member/follows'
 import { MemberTastesForm } from '@/components/letter/tastes-form'
 import { DataUnavailable } from '@/components/events/blocks'
 import { CalendarLink } from '@/components/account/calendar-link'
@@ -19,9 +22,10 @@ export const metadata: Metadata = {
 export default async function ParametresPage() {
   const user = await requireUser('/compte/parametres')
   // Une lecture ratée ne montre pas un formulaire vide : il écraserait les goûts enregistrés.
-  let initial: LetterResponse | null = null
+  let initial: { letter: LetterResponse; follows: LetterFollow[]; known: LetterFollow[] } | null = null
   try {
-    initial = await memberLetter(user)
+    const [letter, follows, known] = await Promise.all([memberLetter(user), listFollows(user.id), knownVenues()])
+    initial = { letter, follows: follows.map(asLetterFollow), known }
   } catch (err) {
     console.error('[parametres]', err)
   }
@@ -33,7 +37,7 @@ export default async function ParametresPage() {
       <p className="t-body mt-1 text-text-secondary">Ils choisissent les sorties de « Pour toi » et de ta lettre.</p>
 
       <div className="mt-8">
-        {initial ? <MemberTastesForm initial={initial} /> : <DataUnavailable />}
+        {initial ? <MemberTastesForm {...initial} /> : <DataUnavailable />}
       </div>
 
       <section aria-labelledby="agenda-title" className="mt-14 border-t border-border pt-8">

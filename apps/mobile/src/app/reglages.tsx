@@ -9,7 +9,7 @@ import * as Application from 'expo-application'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronRight } from 'lucide-react-native'
 import { useAuth } from '@/lib/auth'
-import { hasTastes, tastesSummary, type LetterResponse } from '@/shared'
+import { cleanFrequency, frequencyMeta, hasTastes, tastesSummary, type LetterResponse } from '@/shared'
 import { useLetter, useMe, useNewServer, useUpdateAlerts, useUpdateLetter } from '@/lib/queries'
 import { useLocalState } from '@/lib/local-store'
 import { enablePushWithMessage, pushRegistered, pushStatus, type PushStatus } from '@/lib/push'
@@ -46,10 +46,11 @@ const DAY_FMT = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day
 /** Où en est la lettre, en une phrase. */
 function letterHint(l: LetterResponse): string {
   const to = l.email ? ` à ${l.email}` : ''
-  if (l.status === 'active') return `Chaque semaine${to}`
+  // Un serveur d'avant la fréquence ne la dit pas : il n'envoie qu'une fois par semaine.
+  if (l.status === 'active') return `${frequencyMeta(cleanFrequency(l.frequency)).label}${to}`
   if (l.status === 'pending') return `À confirmer : ouvre l’e-mail envoyé${to}`
   if (l.status === 'paused') return l.pausedUntil ? `En pause jusqu’au ${DAY_FMT.format(new Date(l.pausedUntil))}` : 'En pause'
-  return 'Chaque semaine par e-mail, les sorties à venir qui te ressemblent. Désinscription en un clic.'
+  return 'Par e-mail, les sorties à venir qui te ressemblent. Désinscription en un clic.'
 }
 
 function LinkRow({ label, hint, onPress, danger }: { label: string; hint?: string; onPress: () => void; danger?: boolean }) {
@@ -193,7 +194,7 @@ export default function Reglages() {
                   disabled={updateLetter.isPending}
                   onValueChange={(subscribe) => updateLetter.mutate({ subscribe })}
                   trackColor={{ true: colors.accent, false: colors.border }}
-                  accessibilityLabel="Recevoir la lettre Paname chaque semaine par e-mail"
+                  accessibilityLabel="Recevoir la lettre Paname par e-mail"
                 />
               </View>
               {letter.data.status === 'paused' ? <LinkRow label="Reprendre la lettre" onPress={() => updateLetter.mutate({ subscribe: true })} /> : null}

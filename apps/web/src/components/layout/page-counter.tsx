@@ -47,6 +47,11 @@ export function compterIdees(nombre: number) {
   envoyer({ geste: 'trois_idees', detail: String(Math.min(nombre, 3)) })
 }
 
+/** Le questionnaire de la lettre : première question passée, puis inscription demandée. Ni les goûts, ni l'adresse. */
+export function compterLettre(geste: 'lettre_commencee' | 'lettre_terminee') {
+  if (uneFois(geste)) envoyer({ geste, detail: 'site' })
+}
+
 /** Un critère changé d'un geste, une fois par liste de propositions. Le type seul : « prix », pas le montant. */
 export function compterCritere(critere: CritereChange, liste: string) {
   if (uneFois(`critere:${liste}`)) envoyer({ geste: 'critere_change', detail: critere })

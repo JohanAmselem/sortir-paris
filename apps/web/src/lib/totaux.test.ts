@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@sortir/db', () => ({ db: {}, withStatementTimeout: vi.fn() }))
-import { alerte, jours, mesuresDActivite, mesuresDesCompteurs, retour } from './totaux'
+import { alerte, jours, mesuresDActivite, mesuresDesCompteurs, retour, parRythme } from './totaux'
 
 const valeur = (m: Array<{ jour: string; mesure: string; detail?: string; valeur: number }>, jour: string, mesure: string, detail?: string) =>
   m.find((x) => x.jour === jour && x.mesure === mesure && x.detail === detail)?.valeur
@@ -107,6 +107,14 @@ describe('totaux par jour', () => {
     expect(valeur(m, '2027-01-01', 'partages_prepares')).toBe(0)
     expect(valeur(m, '2027-01-01', 'decisions_pour_100_visiteurs')).toBeUndefined()
   })
+  it('compte les questionnaires de la lettre, commencés et terminés, et les abonnés par rythme', () => {
+    const l = (cle: string, nombre: number) => ({ jour: '2026-12-31', genre: 'provenance', cle, nombre })
+    const m = mesuresDesCompteurs([l('geste:lettre_commencee:site', 9), l('geste:lettre_terminee:site', 4)], { site: '2026-12-29', appli: null, gestes: '2026-12-30' }, '2026-12-31', '2026-12-31')
+    expect(valeur(m, '2026-12-31', 'questionnaires_lettre_commences')).toBe(9)
+    expect(valeur(m, '2026-12-31', 'questionnaires_lettre_termines')).toBe(4)
+    expect(parRythme({ monthly: 3, weekly: 12 })).toBe('12 chaque semaine, 3 une fois par mois')
+    expect(parRythme({})).toBeUndefined()
+  })
   it('dit le retour des membres en clair, et se tait sans membre assez ancien', () => {
     expect(retour(4, 90)).toBe('4 sur 90 (4 %)')
     expect(retour(0, 0)).toBeUndefined()
@@ -115,7 +123,7 @@ describe('totaux par jour', () => {
     const m = mesuresDActivite([{ jour: '2026-12-28', mesure: 'inscriptions', valeur: 4 }], '2026-10-01', '2026-12-27', '2026-12-28')
     expect(valeur(m, '2026-12-28', 'inscriptions')).toBe(4)
     expect(valeur(m, '2026-12-27', 'inscriptions')).toBe(0)
-    expect(m).toHaveLength(12)
+    expect(m).toHaveLength(14)
   })
   it('signale une collecte arrêtée et un compteur muet, et se tait quand tout va bien', () => {
     const t = Date.parse('2026-12-28T06:00:00Z')

@@ -54,6 +54,18 @@ Retour arrière : `0012_appli_mobile_RETOUR_ARRIERE.sql`, après avoir redéploy
 À appliquer **avant** de déployer `feat/audit-29-12` : le site et l’import lisent ces colonnes.
 Retour arrière : `0017_etat_du_billet_RETOUR_ARRIERE.sql`, après avoir redéployé un code qui ne les lit plus.
 
+### Audit du 29 décembre 2026 : la suite
+
+| Fichier | Quoi | Risque |
+|---|---|---|
+| `0018_seances_nature_prix.sql` | Vraies séances, nature d’une fiche, sens de son prix. | Faible : ajouts seulement |
+| `0019_liens_sans_compte.sql` | Proposer une sortie sans compte. | Faible |
+| `0020_controle_du_catalogue.sql` | Corrections à la main, contrôles, paires et titres. | Faible : tables nouvelles, une correction garde sa valeur dans `events` |
+| `0021_signalements_et_sorties_relues.sql` | Signaler une erreur, sorties relues le soir. | Faible : tables nouvelles |
+| `0022_lettre_frequence_lieux_artistes.sql` | Rythme de la lettre, lieux et artistes choisis sans compte. La lettre reste éteinte. | Faible : trois colonnes, « chaque semaine » pour les abonnés d’aujourd’hui |
+
+À appliquer dans l’ordre, **avant** de déployer `feat/audit-29-12`. Chacun a son `_RETOUR_ARRIERE.sql`, à jouer après avoir remis en ligne le code d’avant.
+
 ## Appliquer
 
 Supabase, SQL Editor : coller le contenu de chaque fichier dans l’ordre, puis *Run*. Ou en ligne de commande :

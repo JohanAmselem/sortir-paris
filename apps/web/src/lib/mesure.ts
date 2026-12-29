@@ -43,13 +43,15 @@ export const BILLET = 'billet:'
 
 /** Les gestes qui mènent à une décision aussi (MSR-001) : « geste:partage_prepare:amis ». Une liste fermée, aucun texte. */
 export const GESTE = 'geste:'
-export type Geste = 'recherche_vide' | 'critere_change' | 'trois_idees' | 'sortie_gardee' | 'partage_prepare'
+export type Geste = 'recherche_vide' | 'critere_change' | 'trois_idees' | 'sortie_gardee' | 'partage_prepare' | 'lettre_commencee' | 'lettre_terminee'
 const GESTES: Record<Geste, readonly string[]> = {
   recherche_vide: ['agenda'],
   critere_change: ['prix', 'date', 'genre', 'lieu', 'heure', 'texte'] satisfies CritereChange[],
   trois_idees: ['0', '1', '2', '3'],
   sortie_gardee: ['site', 'appli'],
   partage_prepare: ['lien', 'amis', 'appli'],
+  lettre_commencee: ['site'],
+  lettre_terminee: ['site'],
 }
 
 /** « geste:critere_change:prix », ou `null` si le geste ou son détail ne sont pas dans la liste. */

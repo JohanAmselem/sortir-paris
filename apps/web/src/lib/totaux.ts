@@ -4,6 +4,7 @@
  */
 import { sql } from 'drizzle-orm'
 import { db, withStatementTimeout } from '@sortir/db'
+import { FREQUENCIES, type Frequency } from '@/lib/letter/frequency'
 import { BILLET, COMPTE, GESTE } from '@/lib/mesure'
 
 export interface Mesure { jour: string; mesure: string; detail?: string; valeur: number }
@@ -13,6 +14,8 @@ export interface Etat {
   comptes_total: number
   actifs_30j: number
   lettre_abonnes: number
+  /** « 12 chaque semaine, 3 une fois par mois » ; absent sans abonné. */
+  lettre_rythmes?: string
   sorties_a_venir: number
   derniere_collecte: string | null
   compteur_allume: boolean
@@ -21,7 +24,7 @@ export interface Etat {
   alerte?: string
 }
 
-const ACTIVITES = ['inscriptions', 'membres_actifs', 'membres_revenus', 'sorties_gardees', 'alertes_creees', 'lettre_inscriptions']
+const ACTIVITES = ['inscriptions', 'membres_actifs', 'membres_revenus', 'sorties_gardees', 'alertes_creees', 'lettre_inscriptions', 'lettre_desinscriptions']
 const DETAILS: Record<string, string> = { page: 'pages', provenance: 'provenances', appareil: 'appareils', appli_version: 'appli_versions' }
 
 /** Avant ce jour, des robots déguisés en navigateurs comptaient comme des visiteurs : ces lignes restent en base, sans être données. */
@@ -35,6 +38,8 @@ const GESTES: Record<string, string> = {
   trois_idees: 'trois_idees_demandees',
   sortie_gardee: 'sorties_mises_de_cote',
   partage_prepare: 'partages_prepares',
+  lettre_commencee: 'questionnaires_lettre_commences',
+  lettre_terminee: 'questionnaires_lettre_termines',
 }
 const DECISIONS = 'decisions_pour_100_visiteurs'
 const ROBOTS = 'Robots écartés (hors total)'
@@ -114,6 +119,10 @@ export function mesuresDActivite(lignes: LigneActivite[], debut: string, depuis:
 export const retour = (revenus: number, anciens: number): string | undefined =>
   anciens > 0 ? `${revenus} sur ${anciens} (${Math.round((revenus / anciens) * 100)} %)` : undefined
 
+/** « 12 chaque semaine, 3 une fois par mois » */
+export const parRythme = (n: Partial<Record<Frequency, number>>): string | undefined =>
+  FREQUENCIES.filter((f) => n[f.value]).map((f) => `${n[f.value]} ${f.every}`).join(', ') || undefined
+
 /** Ce qui mérite d'être signalé, en clair ; rien quand tout va bien. */
 export function alerte(e: Omit<Etat, 'alerte'>, vuesHier: number | null, maintenant: number): string | undefined {
   const dits: string[] = []
@@ -151,14 +160,15 @@ export async function lireTotaux(depuis: string, maintenant = new Date()): Promi
         union all select 'sorties_gardees', created_at, user_id from user_saves, borne where created_at >= de
         union all select 'alertes_creees', created_at, user_id from user_follows, borne where created_at >= de
         union all select 'consultations', viewed_at, user_id from user_views, borne where viewed_at >= de
-        union all select 'lettre_inscriptions', confirmed_at, id from newsletter_subscribers, borne where confirmed and confirmed_at >= de),
+        union all select 'lettre_inscriptions', confirmed_at, id from newsletter_subscribers, borne where confirmed and confirmed_at >= de
+        union all select 'lettre_desinscriptions', stopped_at, id from newsletter_subscribers, borne where unsubscribed and confirmed_at is not null and stopped_at >= de),
       dates as (select mesure, qui, to_char(quand at time zone 'Europe/Paris', 'YYYY-MM-DD') as jour from faits)
       select jour, mesure, count(*)::int as valeur from dates where mesure <> 'consultations' group by 1, 2
-      union all select jour, 'membres_actifs', count(distinct qui)::int from dates where mesure <> 'lettre_inscriptions' group by 1
+      union all select jour, 'membres_actifs', count(distinct qui)::int from dates where mesure not in ('lettre_inscriptions', 'lettre_desinscriptions') group by 1
       union all select to_char(f.quand at time zone 'Europe/Paris', 'YYYY-MM-DD'), 'membres_revenus', count(distinct f.qui)::int
         from faits f join users u on u.id = f.qui
         where f.mesure in ('sorties_gardees', 'alertes_creees', 'consultations') and f.quand >= u.created_at + interval '7 days' group by 1`)) as unknown as LigneActivite[]
-    const [{ anciens, revenus, ...compte }] = (await tx.execute(sql`
+    const [{ anciens, revenus, rythmes, ...compte }] = (await tx.execute(sql`
       select (select count(*)::int from users) as comptes_total,
         (select count(distinct qui)::int from (
           select user_id as qui from user_saves where created_at >= now() - interval '30 days'
@@ -171,10 +181,12 @@ export async function lireTotaux(depuis: string, maintenant = new Date()): Promi
           or exists (select 1 from user_saves a where a.user_id = u.id and a.created_at >= u.created_at + interval '7 days')
           or exists (select 1 from user_follows a where a.user_id = u.id and a.created_at >= u.created_at + interval '7 days')) as revenus,
         (select count(*)::int from newsletter_subscribers where confirmed and not unsubscribed) as lettre_abonnes,
+        (select coalesce(jsonb_object_agg(frequency, n), '{}') from (
+          select frequency, count(*)::int as n from newsletter_subscribers where confirmed and not unsubscribed group by 1) f) as rythmes,
         (select count(*)::int from events where status = 'active' and start_date >= now()) as sorties_a_venir,
         (select to_char(max(finished_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') from ingestion_logs where status in ('success', 'partial')) as derniere_collecte,
-        coalesce((select enabled from app_flags where key = 'mesure_visites'), false) as compteur_allume`)) as unknown as Array<Omit<Etat, 'alerte' | 'retour_7j'> & { anciens: number; revenus: number }>
-    const e = { ...compte, retour_7j: retour(revenus, anciens) }
+        coalesce((select enabled from app_flags where key = 'mesure_visites'), false) as compteur_allume`)) as unknown as Array<Omit<Etat, 'alerte' | 'retour_7j' | 'lettre_rythmes'> & { anciens: number; revenus: number; rythmes: Partial<Record<Frequency, number>> }>
+    const e = { ...compte, retour_7j: retour(revenus, anciens), lettre_rythmes: parRythme(rythmes) }
     const { aujourdhui, site, appli, gestes, comptes } = repere
     const mesures = [
       ...mesuresDesCompteurs(compteurs, { site, appli, gestes }, depuis, aujourdhui),

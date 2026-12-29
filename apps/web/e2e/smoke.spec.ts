@@ -104,13 +104,29 @@ test('lieux : recherche et quartier', async ({ page }) => {
   await expect(page.getByRole('link', { name: /18e/ }).first()).toBeVisible()
 })
 
-test('lettre : les goûts se cochent, un lien périmé le dit clairement', async ({ page }) => {
+test('lettre : quatre questions, une par écran, et un lien périmé le dit clairement', async ({ page }) => {
   const errors = watchErrors(page)
   await page.goto('/newsletter')
   const concerts = page.getByRole('button', { name: 'Concerts', exact: true })
   await concerts.click()
   await expect(concerts).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: /jazz/i })).toBeVisible()
+  await page.getByRole('button', { name: 'Continuer' }).click()
+  await expect(page.locator('h1')).toHaveText('Des lieux ou des artistes à suivre ?')
+  await page.getByRole('button', { name: 'La Cigale' }).click()
+  await page.getByRole('button', { name: 'Continuer' }).click()
+  await page.getByText('Une fois par mois').click()
+  await expect(page.getByRole('radio', { name: /une fois par mois/i })).toBeChecked()
+  // Le bouton Retour du téléphone revient à la question d'avant, sans rien perdre.
+  await page.goBack()
+  await expect(page.getByRole('button', { name: 'Ne plus suivre La Cigale' })).toBeVisible()
+  await page.goForward()
+  await page.getByRole('button', { name: 'Continuer' }).click()
+  await expect(page.getByText('Une fois par mois, le premier jeudi')).toBeVisible()
+  // Rien n'est envoyé : une adresse incomplète est refusée sur place.
+  await page.getByRole('textbox', { name: 'Ton adresse e-mail' }).fill('toi@')
+  await page.getByRole('button', { name: 'Recevoir ma lettre' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'ne semble pas valide' })).toBeVisible()
   await page.goto('/newsletter/gerer?token=' + '0'.repeat(64))
   await expect(page.locator('h1')).toBeVisible()
   expect(errors).toEqual([])

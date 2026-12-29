@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { eq, sql } from 'drizzle-orm'
 import { db, newsletterSubscribers } from '@sortir/db'
+import { adoptFollows } from '@/lib/letter/lists'
+import { cleanFrequency } from '@/lib/letter/frequency'
 import { limit } from '@/lib/member/api'
 
 export const dynamic = 'force-dynamic'
@@ -26,8 +28,12 @@ export async function GET(request: NextRequest) {
       .update(newsletterSubscribers)
       .set({ confirmed: true, confirmedAt: sql`coalesce(${newsletterSubscribers.confirmedAt}, now())`, unsubscribed: false, pausedUntil: null, stoppedReason: null, stoppedAt: null })
       .where(eq(newsletterSubscribers.confirmToken, token))
-      .returning({ id: newsletterSubscribers.id })
-    url.searchParams.set('confirmation', updated.length ? 'ok' : 'invalide')
+      .returning()
+    const [sub] = updated
+    url.searchParams.set('confirmation', sub ? 'ok' : 'invalide')
+    if (sub) url.searchParams.set('rythme', cleanFrequency(sub.frequency))
+    // Un ancien abonné qui revient a peut-être un compte : ses choix rejoignent sa liste.
+    if (sub?.userId) await adoptFollows(sub, sub.userId)
   } catch (err) {
     console.error('[newsletter/confirm] failed', err)
     url.searchParams.set('confirmation', 'erreur')

@@ -40,6 +40,8 @@ const GESTES: Record<string, string> = {
   partage_prepare: 'partages_prepares',
   lettre_commencee: 'questionnaires_lettre_commences',
   lettre_terminee: 'questionnaires_lettre_termines',
+  pub_juno_clic: 'pubs_juno_clics',
+  pub_juno_masquee: 'pubs_juno_masquees',
 }
 const DECISIONS = 'decisions_pour_100_visiteurs'
 const ROBOTS = 'Robots écartés (hors total)'

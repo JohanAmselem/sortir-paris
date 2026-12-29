@@ -9,6 +9,7 @@ import { ShareButton } from '@/components/ui/share-button'
 import { ViewTracker } from '@/components/events/view-tracker'
 import { DayChoice } from '@/components/events/day-choice'
 import { ProposeEvent } from '@/components/events/propose-button'
+import { JunoPoster } from '@/components/juno/juno-ad'
 import { LetterBlock } from '@/components/letter/letter-signup'
 import { FollowButton } from '@/components/follow/follow-button'
 import { followableFromTitle } from '@/lib/follows'
@@ -34,6 +35,7 @@ import { eventShareText } from '@/lib/share-text'
 import { safeJsonLd } from '@/lib/json-ld'
 import { searchSummary } from '@/lib/search-summary'
 import { absoluteUrl } from '@/lib/site'
+import { junoOn } from '@/lib/juno-server'
 
 export const revalidate = 600
 
@@ -207,7 +209,7 @@ export default async function EventPage({ params }: Props) {
   // « Le même mois dans ce lieu » : le mois de la sortie (ou ce mois-ci pour une expo en cours).
   const monthKey = parisMonthKey(longRun && start < now ? now : start)
   const empty = { events: [], total: 0, hasMore: false }
-  const [similar, sameMonth, runEnd, workDates, eventArtists] = await Promise.all([
+  const [similar, sameMonth, runEnd, workDates, eventArtists, juno] = await Promise.all([
     event.category ? safeQueryEvents({ ...similarBase, ...(venueGeo ? { near: venueGeo } : {}) }) : Promise.resolve(empty),
     event.venue
       ? safeQueryEvents({ venueSlug: event.venue.slug, when: monthKey, excludeIds: [event.id], excludeTitle: event.title, sort: 'soon', limit: 10 })
@@ -215,6 +217,7 @@ export default async function EventPage({ params }: Props) {
     runEndPromise,
     hasWork ? safeGetWorkDates(work) : Promise.resolve([]),
     safeGetEventArtists(event.id),
+    junoOn(),
   ])
   // « Proposer à des amis » : seulement ce qui s'affiche, pas toute la fiche.
   // Listes et partage : le titre court. L'en-tête de la fiche garde le titre d'origine.
@@ -516,6 +519,7 @@ export default async function EventPage({ params }: Props) {
         )}
 
         <LetterBlock source="fiche" className="mx-4 mt-10" />
+        {juno && <JunoPoster key={event.id} place="fiche" category={event.category?.slug} />}
       </article>
 
       {live && <BookingBar eventId={event.id} ideas={soldOut ? ideas : null} href={action?.href ?? null} label={action?.label ?? ''} detail={action?.detail ?? null} source={event.source} />}

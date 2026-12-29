@@ -11,6 +11,7 @@ import { SaveSearchButton } from '@/components/follow/save-search-button'
 import { SiteSearch } from '@/components/search/site-search'
 import { getAgenda, agendaQuery } from '@/lib/agenda'
 import { getDayCounts } from '@/lib/events/calendar'
+import { junoOn } from '@/lib/juno-server'
 import { bucketNow } from '@/lib/events/query'
 import { isLongRun, resolveWindow } from '@/lib/paris-time'
 import {
@@ -71,6 +72,8 @@ interface AgendaViewProps {
   showSearch?: boolean
   groupBy?: 'day' | 'slot'
   emptyActions?: Array<{ href: string; label: string }>
+  /** Ce soir et Agenda : une pub pour Juno dans la liste, jamais dans une recherche (PUB-001). */
+  juno?: boolean
   children?: React.ReactNode
 }
 
@@ -87,6 +90,7 @@ export async function AgendaView({
   showSearch = true,
   groupBy = 'day',
   emptyActions,
+  juno = false,
   children,
 }: AgendaViewProps) {
   const now = bucketNow()
@@ -94,13 +98,13 @@ export async function AgendaView({
   // Le cinéma est à part : `asked` est ce qu'on lit, `params` ce que la personne a choisi.
   const asked = withoutCinema(params)
   const cinemaApart = asked !== params
-  const agenda = await loadAgenda(asked.toString())
+  const rawQ = params.get('q')?.trim() ?? ''
+  const [agenda, withAd] = await Promise.all([loadAgenda(asked.toString()), juno && !rawQ ? junoOn() : false])
   const u = agenda.understood
   const state = agendaState(params, u)
   const month = monthOf(u.when)
   const dayCounts = month ? (agenda.days ?? (isDayKey(u.when) ? await loadDays(asked.toString(), month) : [])) : []
   const window = resolveWindow(u.when, now)
-  const rawQ = params.get('q')?.trim() ?? ''
   // La ligne de filtres montre déjà le jour et la catégorie choisis : les étiquettes ne servent qu'à la recherche.
   const chips = rawQ ? understoodChips(u, state, rawQ) : understoodChips(u, state).filter((c) => !['when', 'free', 'max', 'zone', 'arr'].includes(c.key) && !/^(cat|mood)-/.test(c.key))
   const text = u.text ? foldText(u.text) : ''
@@ -332,6 +336,7 @@ export async function AgendaView({
           groupBy={groupBy}
           dayCounts={Object.fromEntries(dayCounts.map((d) => [d.key, d.n]))}
           categories={u.categories}
+          juno={withAd}
         />
       )}
 

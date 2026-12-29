@@ -4,6 +4,7 @@
  */
 import { createHash } from 'crypto'
 import type { CritereChange } from './api-v2/contract'
+import { JUNO_ADS, JUNO_PLACES } from './juno'
 
 export const ROBOT_UA =
   /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|whatsapp|telegram|discord|preview|headless|lighthouse|pingdom|uptime|monitor|curl|wget|python-requests|httpclient|go-http|axios|node-fetch/i
@@ -43,7 +44,9 @@ export const BILLET = 'billet:'
 
 /** Les gestes qui mènent à une décision aussi (MSR-001) : « geste:partage_prepare:amis ». Une liste fermée, aucun texte. */
 export const GESTE = 'geste:'
-export type Geste = 'recherche_vide' | 'critere_change' | 'trois_idees' | 'sortie_gardee' | 'partage_prepare' | 'lettre_commencee' | 'lettre_terminee'
+export type Geste = 'recherche_vide' | 'critere_change' | 'trois_idees' | 'sortie_gardee' | 'partage_prepare' | 'lettre_commencee' | 'lettre_terminee' | 'pub_juno_clic' | 'pub_juno_masquee'
+/** Par pub et par emplacement : « mariage_accueil ». */
+const PUBS = JUNO_ADS.flatMap((ad) => JUNO_PLACES.map((place) => `${ad}_${place}`))
 const GESTES: Record<Geste, readonly string[]> = {
   recherche_vide: ['agenda'],
   critere_change: ['prix', 'date', 'genre', 'lieu', 'heure', 'texte'] satisfies CritereChange[],
@@ -52,6 +55,8 @@ const GESTES: Record<Geste, readonly string[]> = {
   partage_prepare: ['lien', 'amis', 'appli'],
   lettre_commencee: ['site'],
   lettre_terminee: ['site'],
+  pub_juno_clic: PUBS,
+  pub_juno_masquee: PUBS,
 }
 
 /** « geste:critere_change:prix », ou `null` si le geste ou son détail ne sont pas dans la liste. */

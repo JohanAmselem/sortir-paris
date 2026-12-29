@@ -63,6 +63,7 @@ Retour arrière : `0017_etat_du_billet_RETOUR_ARRIERE.sql`, après avoir redépl
 | `0020_controle_du_catalogue.sql` | Corrections à la main, contrôles, paires et titres. | Faible : tables nouvelles, une correction garde sa valeur dans `events` |
 | `0021_signalements_et_sorties_relues.sql` | Signaler une erreur, sorties relues le soir. | Faible : tables nouvelles |
 | `0022_lettre_frequence_lieux_artistes.sql` | Rythme de la lettre, lieux et artistes choisis sans compte. La lettre reste éteinte. | Faible : trois colonnes, « chaque semaine » pour les abonnés d’aujourd’hui |
+| `0023_pub_juno.sql` | L’interrupteur des pubs pour Juno, éteint. | Faible : une ligne dans `app_flags` |
 
 À appliquer dans l’ordre, **avant** de déployer `feat/audit-29-12`. Chacun a son `_RETOUR_ARRIERE.sql`, à jouer après avoir remis en ligne le code d’avant.
 

@@ -1,11 +1,13 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { EventCard } from './event-card'
+import { JunoBand } from '@/components/juno/juno-ad'
 import { ONGOING_KEY, countLabel, groupByDay, groupBySlot } from '@/lib/agenda-view'
 import type { AgendaResponse } from '@/lib/api-v2/contract'
 import type { CardEvent, EventPage } from '@/lib/events/types'
+import { adAnchor } from '@/lib/juno'
 import { cn } from '@/lib/utils'
 
 export interface DayListProps {
@@ -26,6 +28,8 @@ export interface DayListProps {
   categories?: string[]
   /** Page d'un lieu : ne pas répéter son nom à chaque ligne. */
   hideVenue?: boolean
+  /** Une pub pour Juno après la 12e sortie, si la liste est assez longue (PUB-001). */
+  juno?: boolean
   className?: string
 }
 
@@ -49,6 +53,7 @@ export function DayList({
   dayCounts,
   categories = [],
   hideVenue = false,
+  juno = false,
   className,
 }: DayListProps) {
   const [items, setItems] = useState<CardEvent[]>(initial)
@@ -62,6 +67,9 @@ export function DayList({
   const more = Boolean(cursor) || offset != null
 
   const groups = useMemo(() => (groupBy === 'slot' ? groupBySlot(items, now) : groupByDay(items, now, from)), [items, groupBy, now, from])
+
+  // Choisie une fois : la bande ne bouge pas quand « Voir plus » allonge la liste.
+  const [adAfter] = useState(() => (juno ? adAnchor(groups.flatMap((g) => g.events.map((e) => e.id))) : null))
 
   const load = async () => {
     setLoading(true)
@@ -112,11 +120,15 @@ export function DayList({
               <span className="t-body font-bold text-ink">{g.label}</span>
               {n != null && <span className="t-small shrink-0 text-text-muted">{countLabel(n, categories)}</span>}
             </h2>
-            <ul className="divide-y divide-border lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0">
+            {/* « dense » : sur deux colonnes, la sortie suivante finit la rangée commencée avant la bande. */}
+            <ul className={cn('divide-y divide-border lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0', adAfter && 'lg:grid-flow-dense')}>
               {g.events.map((e) => (
-                <li key={e.id}>
-                  <EventCard event={e} variant="row" now={now} timeOnly={g.key !== ONGOING_KEY} hideVenue={hideVenue} />
-                </li>
+                <Fragment key={e.id}>
+                  <li>
+                    <EventCard event={e} variant="row" now={now} timeOnly={g.key !== ONGOING_KEY} hideVenue={hideVenue} />
+                  </li>
+                  {e.id === adAfter && <JunoBand />}
+                </Fragment>
               ))}
             </ul>
           </section>

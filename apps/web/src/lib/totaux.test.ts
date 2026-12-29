@@ -115,6 +115,15 @@ describe('totaux par jour', () => {
     expect(parRythme({ monthly: 3, weekly: 12 })).toBe('12 chaque semaine, 3 une fois par mois')
     expect(parRythme({})).toBeUndefined()
   })
+  it('compte les pubs pour Juno ouvertes et masquées, par pub et par emplacement', () => {
+    const l = (cle: string, nombre: number) => ({ jour: '2026-12-31', genre: 'provenance', cle, nombre })
+    const m = mesuresDesCompteurs([l('geste:pub_juno_clic:mariage_accueil', 3), l('geste:pub_juno_clic:studio_fiche', 2), l('geste:pub_juno_masquee:fete_liste', 1)], { site: '2026-12-29', appli: null, gestes: '2026-12-30' }, '2026-12-31', '2027-01-01')
+    expect(valeur(m, '2026-12-31', 'pubs_juno_clics')).toBe(5)
+    expect(valeur(m, '2026-12-31', 'pubs_juno_masquees')).toBe(1)
+    expect(m.filter((x) => x.mesure === 'pubs_juno_clics_detail').map((x) => [x.detail, x.valeur])).toEqual([['mariage_accueil', 3], ['studio_fiche', 2]])
+    expect(valeur(m, '2027-01-01', 'pubs_juno_clics')).toBe(0)
+    expect(m.filter((x) => x.mesure === 'provenances')).toEqual([])
+  })
   it('dit le retour des membres en clair, et se tait sans membre assez ancien', () => {
     expect(retour(4, 90)).toBe('4 sur 90 (4 %)')
     expect(retour(0, 0)).toBeUndefined()

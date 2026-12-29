@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
 import type { CritereChange } from '@/lib/api-v2/contract'
+import type { JunoAd, JunoPlace } from '@/lib/juno'
 
 /** Dernière page comptée depuis l'arrivée sur le site ; oubliée à la fermeture de l'onglet. */
 let derniere: string | null = null
@@ -50,6 +51,11 @@ export function compterIdees(nombre: number) {
 /** Le questionnaire de la lettre : première question passée, puis inscription demandée. Ni les goûts, ni l'adresse. */
 export function compterLettre(geste: 'lettre_commencee' | 'lettre_terminee') {
   if (uneFois(geste)) envoyer({ geste, detail: 'site' })
+}
+
+/** Une pub pour Juno ouverte ou masquée, une fois par page vue : laquelle et à quel endroit, jamais la page. */
+export function compterPub(geste: 'pub_juno_clic' | 'pub_juno_masquee', pub: JunoAd, ou: JunoPlace) {
+  if (uneFois(geste)) envoyer({ geste, detail: `${pub}_${ou}` })
 }
 
 /** Un critère changé d'un geste, une fois par liste de propositions. Le type seul : « prix », pas le montant. */

@@ -32,5 +32,5 @@ export default async function AgendaPage({ searchParams }: Props) {
     const pretty = agendaHref(params)
     if (!pretty.startsWith('/agenda?')) permanentRedirect(pretty)
   }
-  return <AgendaView params={params} title="Agenda" />
+  return <AgendaView params={params} title="Agenda" juno />
 }

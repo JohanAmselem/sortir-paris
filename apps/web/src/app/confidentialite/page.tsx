@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/confidentialite' },
 }
 
-const LAST_UPDATE = '29 décembre 2026'
+const LAST_UPDATE = '30 décembre 2026'
 
 const A = ({ href, children }: { href: string; children: React.ReactNode }) => (
   <a href={href} className="font-semibold text-accent underline underline-offset-2" rel="noopener noreferrer">
@@ -61,7 +61,7 @@ const DATA = [
   { what: 'Journaux techniques', detail: 'Adresse IP, pages demandées, erreurs : nécessaires au fonctionnement et à la sécurité du site.' },
   {
     what: 'Mesure d’audience',
-    detail: 'Sur le site et dans l’appli, des compteurs par jour tenus par nos soins, sans cookie ni stockage sur ton appareil : pages vues, site d’où l’on vient, type d’appareil, version de l’appli, page d’où part une inscription (sans lien avec le compte créé), nombre de clics vers chaque billetterie, de recherches sans résultat, de critères changés, d’idées trouvées par « Trois choix », de sorties gardées, de messages de partage préparés et de questionnaires de la lettre commencés ou terminés (sans lien avec le visiteur : ni le texte cherché, ni la station, ni la sortie gardée, ni le lien partagé, ni tes réponses). Pour ne compter un visiteur qu’une fois par jour, ton adresse IP et le type de ton navigateur deviennent une empreinte mêlée à une clé tirée au hasard ; clé et empreinte sont supprimées dès le lendemain et ne servent à rien d’autre. Le signal « Global Privacy Control » de ton navigateur arrête ce comptage sur le site.',
+    detail: 'Sur le site et dans l’appli, des compteurs par jour tenus par nos soins, sans cookie ni stockage sur ton appareil : pages vues, site d’où l’on vient, type d’appareil, version de l’appli, page d’où part une inscription (sans lien avec le compte créé), nombre de clics vers chaque billetterie, de recherches sans résultat, de critères changés, d’idées trouvées par « Trois choix », de sorties gardées, de messages de partage préparés, de questionnaires de la lettre commencés ou terminés, et de publicités ouvertes ou masquées (sans lien avec le visiteur : ni le texte cherché, ni la station, ni la sortie gardée, ni le lien partagé, ni tes réponses). Pour ne compter un visiteur qu’une fois par jour, ton adresse IP et le type de ton navigateur deviennent une empreinte mêlée à une clé tirée au hasard ; clé et empreinte sont supprimées dès le lendemain et ne servent à rien d’autre. Le signal « Global Privacy Control » de ton navigateur arrête ce comptage sur le site.',
   },
 ]
 
@@ -144,6 +144,10 @@ export default function ConfidentialitePage() {
             </li>
           </ul>
           <p>Nous ne faisons pas de publicité ciblée et nous ne revendons, ne louons ni ne cédons tes données à personne.</p>
+          <p>
+            Paname Club affiche parfois une publicité pour Juno, la société qui l’édite. Elle dépend de la page et du jour, jamais de
+            toi. Si tu la masques, ton navigateur s’en souvient 30 jours.
+          </p>
         </Section>
 
         <Section id="conservation" title="Combien de temps">

@@ -43,6 +43,7 @@ export default async function CeSoirPage({ searchParams }: Props) {
       intro={when === 'night' ? 'Ce qui est encore ouvert à Paris, jusqu’au petit matin.' : 'Tout ce qui commence ce soir à Paris, du premier verre au dernier set, créneau par créneau.'}
       showCalendar={false}
       groupBy="slot"
+      juno
       emptyActions={[
         { href: '/agenda?when=tomorrow', label: 'Et demain ?' },
         { href: '/ce-week-end', label: 'Ce week-end' },

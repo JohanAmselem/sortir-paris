@@ -5,12 +5,14 @@ import { getDeadlines } from '@/lib/deadlines'
 import { DayGuard } from '@/components/home/day-guard'
 import { HomeTop } from '@/components/home/home-top'
 import { VerifiedTonight } from '@/components/home/verified-tonight'
+import { JunoPoster } from '@/components/juno/juno-ad'
 import { LetterInvite } from '@/components/letter/letter-invite'
 import { DataUnavailable, EventList, EventRail, SectionHeader } from '@/components/events/blocks'
 import { EventImage } from '@/components/ui/event-image'
 import { bookEarly, getHomeV2 } from '@/lib/home-v2'
 import { DAY_ATTRIBUTE } from '@/lib/home-day'
 import { homeDay } from '@/lib/home-freshness'
+import { junoOn } from '@/lib/juno-server'
 import { agendaHref } from '@/lib/agenda-view'
 import { verifiedTonight } from '@/lib/verified-tonight-server'
 import { getWindow, isDeepNight, parisParts } from '@/lib/paris-time'
@@ -92,7 +94,7 @@ export default async function HomePage() {
   const early = bookEarly(deadlines.toBook.map((d) => d.event), home.bigDates)
   const now = home.generatedAt ? new Date(home.generatedAt) : new Date()
   const day = homeDay(new Date())
-  const verified = await verifiedTonight().catch(() => [])
+  const [verified, juno] = await Promise.all([verifiedTonight().catch(() => []), junoOn()])
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -164,6 +166,7 @@ export default async function HomePage() {
         <ChevronRight className="h-5 w-5 shrink-0 text-text-muted" aria-hidden />
       </Link>
 
+      {juno && <JunoPoster place="accueil" />}
     </div>
   )
 }

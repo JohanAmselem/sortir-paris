@@ -11,9 +11,10 @@ import {
   BUDGETS,
   MARGIN_MIN,
   PEOPLE,
+  changeOne,
   comparedReasons,
+  leaveLabel,
   leaveOptions,
-  nextChoice,
   nothingTitle,
   pickThree,
   priceForPeople,
@@ -63,8 +64,6 @@ const write = (store: () => Storage, key: string, value: unknown) => {
     store().setItem(key, JSON.stringify(value))
   } catch {}
 }
-
-const leaveLabel = (t: LeaveId) => (t === 'maintenant' ? 'Maintenant' : `${Number(t.slice(0, 2))} h${t.endsWith('00') ? '' : ` ${t.slice(2)}`}`)
 
 export function EveningPlanner() {
   const [station, setStation] = useState('')
@@ -147,17 +146,10 @@ export function EveningPlanner() {
 
   const swap = (i: number) => {
     if (!found) return
-    const kept = found.shown.filter((_, k) => k !== i)
-    let seen = found.seen
-    let next = nextChoice(found.pool, kept, new Set(seen))
-    if (!next) {
-      // Tout a été montré : on repart du début, sans remettre celle qu'on vient de refuser.
-      seen = found.shown.map((c) => c.event.id)
-      next = nextChoice(found.pool, kept, new Set(seen))
-    }
+    const next = changeOne(found.pool, found.shown, found.seen, i)
     if (!next) return
     track('three_choices_swap')
-    keep({ ...found, shown: found.shown.map((c, k) => (k === i ? next! : c)), seen: [...seen, next.event.id] })
+    keep({ ...found, ...next })
   }
 
   const reasons = found ? comparedReasons(found.shown) : []

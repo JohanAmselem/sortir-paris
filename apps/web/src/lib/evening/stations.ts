@@ -48,6 +48,16 @@ export function findStation(text: string): Station | null {
   return holds.length === 1 ? holds[0] : null
 }
 
+/** Pendant qu'on écrit : d'abord les noms qui commencent ainsi, puis ceux qui portent ce mot. */
+export function suggestStations(text: string, max = 5): Station[] {
+  const k = key(text)
+  if (k.length < 2) return []
+  const short = (a: Station, b: Station) => a.slug.length - b.slug.length || a.slug.localeCompare(b.slug)
+  const starts = STATIONS.filter((s) => s.slug.startsWith(k)).sort(short)
+  const holds = STATIONS.filter((s) => !s.slug.startsWith(k) && s.slug.includes(`-${k}`)).sort(short)
+  return [...starts, ...holds].slice(0, max)
+}
+
 export function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const dLat = (a.lat - b.lat) * 111.32
   const dLng = (a.lng - b.lng) * 111.32 * Math.cos((a.lat * Math.PI) / 180)

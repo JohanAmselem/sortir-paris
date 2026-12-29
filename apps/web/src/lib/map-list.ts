@@ -3,6 +3,7 @@
  * Tout le tri par zone se fait sur l'appareil : ni la zone regardée ni la station choisie ne partent. Pur.
  */
 import { dayKeyOf, dayLabel, formatHour, monthTitle } from './agenda-view'
+import { resolveWindow } from './paris-time'
 
 /** Une ligne, telle que /api/map/list l'envoie. */
 export interface MapRow {
@@ -75,6 +76,19 @@ export function listTitle(when: string, now: Date): string {
   return 'Période choisie, par date'
 }
 
+/** « 114 sorties dans cette zone ». Pas de total quand la liste s'arrête avant la fin de la période. */
+export function countLine(n: number, tab: ListTab, more: boolean, place: string): string {
+  if (more) return `${tab === 'cinema' ? 'Séances' : 'Sorties'} ${place}`
+  return `${n.toLocaleString('fr-FR')} ${tab === 'cinema' ? 'séance' : 'sortie'}${n > 1 ? 's' : ''} ${place}`
+}
+
+/**
+ * Un panneau couvre le bas de la carte : la zone encore visible au-dessus. `covered` : la part couverte, de 0 à 1.
+ */
+export function boxAbove(box: Box, covered: number): Box {
+  return { ...box, south: box.north - (box.north - box.south) * (1 - covered) }
+}
+
 /** L'heure d'une ligne. Jamais une heure supposée : « En cours » ou « Heure à vérifier ». */
 export function rowTime(r: MapRow, now: Date): string {
   const start = new Date(r.start)
@@ -89,20 +103,28 @@ export interface RowGroup {
   rows: MapRow[]
 }
 
-/** Par jour puis par heure ; dans un jour, les heures à vérifier après les autres ; ce qui a commencé, à la fin. */
-export function groupRows(rows: MapRow[], now: Date, oneDay: boolean): RowGroup[] {
+/**
+ * Par jour puis par heure ; dans un jour, les heures à vérifier après les autres ; ce qui a commencé, à la fin.
+ * Une sortie qui se rejoue n'a parfois qu'une séance connue, avant la période choisie : « Demain » ne montre pas
+ * l'heure de ce soir, il dit de vérifier.
+ */
+export function groupRows(rows: MapRow[], now: Date, when: string): RowGroup[] {
+  const from = resolveWindow(when, now)?.start
+  const first = from && from > now ? dayKeyOf(from) : ''
   const groups = new Map<string, MapRow[]>()
   for (const r of rows) {
     const start = new Date(r.start)
-    const key = start <= now ? 'en-cours' : dayKeyOf(start)
+    const day = dayKeyOf(start)
+    const key = start <= now ? 'en-cours' : day < first ? 'a-verifier' : day
+    const row = key === 'a-verifier' ? { ...r, timeKnown: undefined } : r
     const g = groups.get(key)
-    if (g) g.push(r)
-    else groups.set(key, [r])
+    if (g) g.push(row)
+    else groups.set(key, [row])
   }
+  const last = (k: string) => (k === 'en-cours' ? 2 : k === 'a-verifier' ? 1 : 0)
+  const label = (k: string) => (k === 'en-cours' ? 'Déjà commencé' : k === 'a-verifier' ? 'Séances à vérifier' : isOneDay(when) ? null : dayLabel(k, now))
   const order = (a: MapRow, b: MapRow) => Number(!a.timeKnown) - Number(!b.timeKnown) || a.start.localeCompare(b.start)
-  return [...groups]
-    .sort(([a], [b]) => Number(a === 'en-cours') - Number(b === 'en-cours') || a.localeCompare(b))
-    .map(([key, list]) => ({ key, label: key === 'en-cours' ? 'Déjà commencé' : oneDay ? null : dayLabel(key, now), rows: [...list].sort(order) }))
+  return [...groups].sort(([a], [b]) => last(a) - last(b) || a.localeCompare(b)).map(([key, list]) => ({ key, label: label(key), rows: [...list].sort(order) }))
 }
 
 export const isOneDay = (when: string): boolean => when === 'tonight' || when === 'tomorrow' || /^\d{4}-\d{2}-\d{2}$/.test(when)

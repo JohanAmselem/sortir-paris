@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { premier } from '@/lib/agenda-view'
 import { typo } from '@/lib/format'
-import { groupRows, isOneDay, listParams, rowTime, type ListTab, type MapRow, type MapRows } from '@/lib/map-list'
+import { countLine, groupRows, listParams, rowTime, type ListTab, type MapRow, type MapRows } from '@/lib/map-list'
 import { listHref } from '@/lib/map-link'
 import { cn } from '@/lib/utils'
 
@@ -61,18 +61,12 @@ const TABS: Array<[ListTab, string]> = [
   ['cinema', 'Cinéma'],
 ]
 
-/** « 114 sorties dans cette zone ». Pas de total quand la liste s'arrête avant la fin de la période. */
-export function countLine(n: number, tab: ListTab, more: boolean, place: string): string {
-  if (more) return `${tab === 'cinema' ? 'Séances' : 'Sorties'} ${place}`
-  return `${n.toLocaleString('fr-FR')} ${tab === 'cinema' ? 'séance' : 'sortie'}${n > 1 ? 's' : ''} ${place}`
-}
-
 export function OutingList({ list, rows, place, hint, when, filters, tabs, now, showCount, className }: Props) {
   const [shown, setShown] = useState(STEP)
   const tab = tabs?.tab
   const groups = useMemo(() => {
     let left = shown
-    return groupRows(rows ?? [], now, isOneDay(when)).flatMap((g) => {
+    return groupRows(rows ?? [], now, when).flatMap((g) => {
       const part = g.rows.slice(0, left)
       left -= part.length
       return part.length ? [{ ...g, rows: part }] : []

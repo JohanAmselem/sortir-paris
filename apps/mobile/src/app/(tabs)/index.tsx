@@ -1,6 +1,7 @@
 /**
  * Onglet « Sortir » (accueil 2.0, simplifié le 22/12/2026).
  *   En-tête (ce soir à Paris, une recherche, 4 pastilles visibles d'un coup) ·
+ *   Trois idées pour ce soir (APP-002) ·
  *   Ça commence bientôt (seulement « près de moi ») · Notre choix · Pour toi ·
  *   Par envie · Ce week-end · À réserver (sinon Les grosses dates) ·
  *   Bientôt fini (sinon Expos du moment) · Alertes concerts.
@@ -11,7 +12,7 @@ import { AppState, FlatList, type NativeScrollEvent, type NativeSyntheticEvent, 
 import { router, useFocusEffect } from 'expo-router'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
-import { Bell, ChevronRight, Sparkles, UserRound } from 'lucide-react-native'
+import { Bell, ChevronRight, Dices, Sparkles, UserRound } from 'lucide-react-native'
 import type { CardEvent, EnvieTile, HomeWhen } from '@/shared'
 import { formatShortDay, formatTime, hasTastes, hdImageUrl, homeDay, homeIsStale, isDeepNight, isOtherDay } from '@/shared'
 import { useDeadlines, useForYou, useHomeV2, useLetter, useSoon } from '@/lib/queries'
@@ -275,6 +276,17 @@ export default function Sortir() {
           <Pill label={locating ? 'Position…' : 'Près de moi'} active={!!coords} onPress={() => void toggleNear()} />
         </View>
 
+        <Pressable accessibilityRole="button" accessibilityLabel="Trois idées pour ce soir. Départ, budget, heure de retour" onPress={() => router.push('/trois-choix')} style={({ pressed }) => [styles.ideas, { opacity: pressed ? 0.8 : 1 }]}>
+          <Dices size={22} color={colors.accent} />
+          <View style={{ flex: 1 }}>
+            <T v="bodyStrong">Trois idées pour ce soir</T>
+            <T v="small" style={{ color: colors.text2 }}>
+              Départ, budget, heure de retour
+            </T>
+          </View>
+          <ChevronRight size={18} color={colors.accent} />
+        </Pressable>
+
         {home.isError && data ? <View style={{ marginTop: 16 }}><Notice text="Hors connexion : les idées telles que chargées la dernière fois." tone="warning" /></View> : null}
 
         {!data ? (
@@ -421,6 +433,7 @@ const styles = StyleSheet.create({
   pill: { flexGrow: 1, minHeight: HIT, paddingHorizontal: 7, borderRadius: radius.full, borderWidth: 1, borderColor: colors.line2, alignItems: 'center', justifyContent: 'center' },
   pillOn: { backgroundColor: colors.text, borderColor: colors.text },
   pillLabel: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
+  ideas: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 10, marginHorizontal: GUTTER, paddingHorizontal: 16, paddingVertical: 10, borderRadius: radius.xl, backgroundColor: colors.accentSoft },
   invite: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 24, marginHorizontal: GUTTER, padding: 14, borderRadius: radius.lg, backgroundColor: colors.accentSoft },
   reason: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, color: colors.accent, marginTop: 4 },
   onSale: { fontFamily: fonts.semibold, fontSize: 14, color: colors.accent, marginTop: 8 },

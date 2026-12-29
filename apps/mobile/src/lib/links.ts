@@ -47,7 +47,7 @@ export function appRouteForWebPath(raw: string): Href | null {
   if (ALIASES[path] === '/agenda') return (search ? { pathname: '/agenda', params: { p: search } } : '/agenda') as Href
   if (ALIASES[path]) return ALIASES[path] as Href
   if (/^\/(evenements|lieux|oeuvres|films)\/[^/]+$/.test(path)) return path as Href
-  if (['/', '/carte', '/reglages', '/compte/artistes'].includes(path)) return path as Href
+  if (['/', '/carte', '/reglages', '/compte/artistes', '/trois-choix'].includes(path)) return path as Href
   return null
 }
 

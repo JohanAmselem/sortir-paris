@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupRows, isOneDay, listParams, listTitle, rowTime, rowsIn, type MapRow } from './map-list'
+import { boxAbove, countLine, groupRows, isOneDay, listParams, listTitle, rowTime, rowsIn, type MapRow } from './map-list'
 
 const NOW = new Date('2026-12-28T17:45:00Z') // lundi 28 décembre, 18 h 45 à Paris
 const row = (slug: string, start: string, more: Partial<MapRow> = {}): MapRow => ({ slug, title: slug, start, timeKnown: true, price: '10 €', venue: 'Salle', lat: 48.86, lng: 2.35, ...more })
@@ -19,18 +19,26 @@ describe('heure d’une ligne (CAR-003)', () => {
 
 describe('ordre', () => {
   it('ce soir : par heure, puis à vérifier, puis déjà commencé', () => {
-    const g = groupRows([row('commence', '2026-12-28T17:00:00Z'), row('inconnue', '2026-12-28T18:00:00Z', { timeKnown: undefined }), row('vingt', '2026-12-28T19:00:00Z'), row('dixneuf', '2026-12-28T18:00:00Z')], NOW, true)
+    const g = groupRows([row('commence', '2026-12-28T17:00:00Z'), row('inconnue', '2026-12-28T18:00:00Z', { timeKnown: undefined }), row('vingt', '2026-12-28T19:00:00Z'), row('dixneuf', '2026-12-28T18:00:00Z')], NOW, 'tonight')
     expect(g.map((x) => [x.label, x.rows.map((r) => r.slug)])).toEqual([
       [null, ['dixneuf', 'vingt', 'inconnue']],
       ['Déjà commencé', ['commence']],
     ])
   })
   it('plusieurs jours : un titre par jour, minuit et demi compte pour la veille', () => {
-    const g = groupRows([row('mercredi', '2026-12-30T19:00:00Z'), row('nuit', '2026-12-29T23:30:00Z'), row('mardi', '2026-12-29T19:00:00Z')], NOW, false)
+    const g = groupRows([row('mercredi', '2026-12-30T19:00:00Z'), row('nuit', '2026-12-29T23:30:00Z'), row('mardi', '2026-12-29T19:00:00Z')], NOW, 'week')
     expect(g.map((x) => [x.label, x.rows.map((r) => r.slug)])).toEqual([
       ['Demain, mardi 29 décembre', ['mardi', 'nuit']],
       ['Mercredi 30 décembre', ['mercredi']],
     ])
+  })
+  it('demain : une séance de ce soir ne passe pas pour celle de demain', () => {
+    const g = groupRows([row('cesoir', '2026-12-28T19:00:00Z'), row('neuf', '2026-12-29T08:00:00Z')], NOW, 'tomorrow')
+    expect(g.map((x) => [x.label, x.rows.map((r) => r.slug)])).toEqual([
+      [null, ['neuf']],
+      ['Séances à vérifier', ['cesoir']],
+    ])
+    expect(g[1].rows[0].timeKnown).toBeUndefined()
   })
 })
 
@@ -60,5 +68,22 @@ describe('titre et filtres', () => {
     expect(rowsIn(rows, { west: 2.3, south: 48.8, east: 2.4, north: 48.9 }).map((r) => r.slug)).toEqual(['ici'])
     expect(rowsIn(rows, { lat: 48.8675, lng: 2.3638, km: 1.5 }).map((r) => r.slug)).toEqual(['ici'])
     expect(rowsIn(rows, null)).toHaveLength(2)
+  })
+})
+
+describe('la liste de l’appli (APP-003)', () => {
+  const zone = { west: 2.2, south: 48.8, east: 2.4, north: 49 }
+  it('ne compte que la partie de carte visible au-dessus du panneau', () => {
+    const seen = boxAbove(zone, 0.65)
+    expect(seen.north).toBe(49)
+    expect(seen.south).toBeCloseTo(48.93, 6)
+    const rows = [row('nord', '2026-12-28T19:00:00Z', { lat: 48.95 }), row('sous-le-panneau', '2026-12-28T19:00:00Z', { lat: 48.85 }), row('ailleurs', '2026-12-28T19:00:00Z', { lat: 48.95, lng: 2.5 })]
+    expect(rowsIn(rows, seen).map((r) => r.slug)).toEqual(['nord'])
+    expect(rowsIn(rows, zone).map((r) => r.slug)).toEqual(['nord', 'sous-le-panneau'])
+  })
+  it('annonce le nombre avec le moment, et se tait si la liste est incomplète', () => {
+    expect(countLine(303, 'outings', false, 'ce soir')).toBe('303 sorties ce soir')
+    expect(countLine(1, 'outings', false, 'demain')).toBe('1 sortie demain')
+    expect(countLine(2500, 'outings', true, 'ce mois-ci')).toBe('Sorties ce mois-ci')
   })
 })

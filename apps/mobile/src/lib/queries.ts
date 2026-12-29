@@ -17,10 +17,12 @@ import type {
   LetterResponse,
   SoonResponse,
   Tastes,
+  EveningResponse,
   EventPage,
   HomeV2Response,
   HomeWhen,
   EventResponse,
+  MapRows,
   MeResponse,
   MetaResponse,
   VenueResponse,
@@ -152,6 +154,23 @@ export function useEventList(params: string, pageSize = 24) {
 export const useMapData = (params: string) =>
   useQuery({ queryKey: ['map', params], queryFn: () => api<MapResponse>(`/api/map?${params}`, { timeoutMs: 25_000 }), staleTime: 5 * 60_000 })
 
+/** Les mêmes sorties que les points de la carte, une par ligne. Lues seulement quand la liste est ouverte. */
+export const useMapRows = (params: string, wanted = true) =>
+  useQuery({ queryKey: ['map-rows', params], queryFn: () => api<MapRows>(`/api/map/list?${params}`, { timeoutMs: 25_000 }), enabled: wanted, staleTime: 5 * 60_000 })
+
+/**
+ * « Trois idées pour ce soir » : mêmes réponses que le site. La station part, jamais la position.
+ * Une recherche ne se recharge pas toute seule : les trois sorties ne changent pas sous les yeux.
+ */
+export const useEvening = (params: string, search: string, wanted: boolean) =>
+  useQuery({
+    queryKey: ['evening', search, params],
+    queryFn: () => api<EveningResponse>(`/api/v2/evening?${params}`, { timeoutMs: 20_000 }),
+    staleTime: Infinity,
+    gcTime: 45 * 60_000,
+    enabled: wanted,
+  })
+
 export const useSuggest = (q: string) =>
   useQuery({
     queryKey: ['suggest', q],
@@ -256,11 +275,14 @@ export const useInvites = () => {
 export function useCreateInvite() {
   const qc = useQueryClient()
   return useMutation({
-    /** `at` : la séance choisie, quand la sortie se joue plusieurs jours. */
-    mutationFn: ({ eventId, at }: { eventId: string; at?: string }): Promise<{ message: string }> =>
-      at
-        ? api<PollResponse>('/api/v2/polls', { method: 'POST', body: { eventIds: [eventId], dates: { [eventId]: at }, device: deviceKey() } })
-        : api<InviteResponse>('/api/v2/invites', { method: 'POST', body: { eventId, device: deviceKey() } }),
+    /** Une à trois sorties. `at` : la séance choisie, quand la sortie se joue plusieurs jours. */
+    mutationFn: (events: { id: string; at?: string }[]): Promise<{ message: string }> =>
+      events.length === 1 && !events[0].at
+        ? api<InviteResponse>('/api/v2/invites', { method: 'POST', body: { eventId: events[0].id, device: deviceKey() } })
+        : api<PollResponse>('/api/v2/polls', {
+            method: 'POST',
+            body: { eventIds: events.map((e) => e.id), dates: Object.fromEntries(events.flatMap((e) => (e.at ? [[e.id, e.at]] : []))), device: deviceKey() },
+          }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['invites'] }),
     onError: (err) => showToast(errorMessage(err)),
   })

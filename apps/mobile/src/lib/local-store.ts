@@ -36,6 +36,8 @@ export interface LocalState {
   device: string | null
   keepExplained: boolean
   attendExplained: boolean
+  /** Dernière station de départ de « Trois idées pour ce soir » : reste sur le téléphone. */
+  station: string | null
 }
 
 const KEY = 'paname-local-v1'
@@ -52,6 +54,7 @@ const EMPTY: LocalState = {
   device: null,
   keepExplained: false,
   attendExplained: false,
+  station: null,
 }
 
 let state: LocalState = EMPTY
@@ -160,6 +163,12 @@ export function deviceKey(): string {
   const device = Array.from(Crypto.getRandomBytes(16), (b) => b.toString(16).padStart(2, '0')).join('')
   set({ device })
   return device
+}
+
+// ── Trois idées pour ce soir ─────────────────────────────────────────────
+
+export function saveStation(station: string) {
+  if (state.station !== station) set({ station })
 }
 
 // ── Divers ───────────────────────────────────────────────────────────────

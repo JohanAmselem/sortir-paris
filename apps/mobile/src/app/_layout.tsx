@@ -96,6 +96,8 @@ export default function RootLayout() {
               <Stack.Screen name="oeuvres/[slug]" options={{ title: '' }} />
               <Stack.Screen name="films/[slug]" options={{ title: '' }} />
               <Stack.Screen name="compte/artistes" options={{ title: 'Mes artistes et lieux' }} />
+              <Stack.Screen name="trois-choix/index" options={{ title: '', headerShown: false }} />
+              <Stack.Screen name="trois-choix/resultats" options={{ title: '', headerShown: false }} />
               <Stack.Screen name="reglages" options={{ title: 'Compte et réglages' }} />
               <Stack.Screen name="gouts" options={{ presentation: 'modal', title: 'Mes goûts' }} />
               <Stack.Screen name="connexion" options={{ presentation: 'modal', title: 'Se connecter' }} />

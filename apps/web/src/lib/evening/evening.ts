@@ -91,6 +91,21 @@ export const leaveDate = (leave: LeaveId, day: Date): Date | null => (leave === 
 /** Les heures de départ encore possibles ce soir. */
 export const leaveOptions = (now: Date): LeaveId[] => ['maintenant', ...LEAVE_TIMES.filter((t) => eveningTime(t, now) > now)]
 
+/** « 19 h 30 », « Maintenant ». */
+export const leaveLabel = (t: LeaveId): string => (t === 'maintenant' ? 'Maintenant' : `${Number(t.slice(0, 2))} h${t.endsWith('00') ? '' : ` ${t.slice(2)}`}`)
+
+/** Ce qu'on a demandé, sur une ligne : « République · 19 h · 40 € · rentrés avant 23 h 30 ». */
+export function askedLine(from: string, leave: LeaveId, budget: BudgetId, back: BackId): string {
+  return [
+    from,
+    leaveLabel(leave).toLowerCase(),
+    budget === 'tous' ? null : budget === 'gratuit' ? 'gratuit' : `${budget} €`,
+    back === 'libre' ? null : `rentrés avant ${BACK_TIMES.find((b) => b.id === back)!.label}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 /** « Dans mon budget » : le prix affiché, celui d'une personne. Un prix inconnu n'y entre pas. */
 export function fitsBudget(e: CardEvent, budget: BudgetId): boolean {
   if (budget === 'tous') return true
@@ -172,6 +187,19 @@ export function pickThree(pool: EveningChoice[]): EveningChoice[] {
   return out
 }
 
+/** « Changer celle-ci » : les sorties affichées et celles déjà vues ; `null` s'il n'y a rien d'autre. */
+export function changeOne(pool: EveningChoice[], shown: EveningChoice[], seen: string[], i: number): { shown: EveningChoice[]; seen: string[] } | null {
+  const kept = shown.filter((_, k) => k !== i)
+  let known = seen
+  let next = nextChoice(pool, kept, new Set(known))
+  if (!next) {
+    // Tout a été montré : on repart du début, sans remettre celle qu'on vient de refuser.
+    known = shown.map((c) => c.event.id)
+    next = nextChoice(pool, kept, new Set(known))
+  }
+  return next && { shown: shown.map((c, k) => (k === i ? next : c)), seen: [...known, next.event.id] }
+}
+
 const ONLY: Record<string, string> = {
   concerts: 'Le seul concert', theatre: 'La seule pièce', spectacles: 'Le seul spectacle', danse: 'La seule danse', soirees: 'La seule soirée',
   conferences: 'La seule conférence', visites: 'La seule visite', ateliers: 'Le seul atelier', festivals: 'Le seul festival', sport: 'Le seul rendez-vous sportif',
@@ -234,12 +262,16 @@ export function nothingTitle(budget: BudgetId, back: BackId, when: 'tonight' | '
   return `Rien${price}${late} ${when === 'tomorrow' ? 'demain soir' : 'ce soir'}`
 }
 
-/** « dès 15 € par personne · dès 30 € à 2 » (TRO-002) ; `null` si le prix manque, ou s'il est déjà pour le groupe. */
-export function priceForPeople(e: CardEvent, people: number): string | null {
+/**
+ * « dès 15 € par personne · dès 30 € à 2 » (TRO-002) ; `null` si le prix manque, ou s'il est déjà pour le groupe.
+ * `short`, pour le téléphone : « dès 15 €, 30 € à 2 ».
+ */
+export function priceForPeople(e: CardEvent, people: number, short = false): string | null {
   const price = formatPrice(e)
   if (people < 2 || price.tone !== 'paid' || e.priceGroup) return null
   const from = e.priceFrom || (e.priceMin > 0 && e.priceMin < e.priceMax) ? 'dès ' : ''
   const cents = e.priceMin > 0 ? e.priceMin : e.priceMax
   const euros = (c: number) => (c % 100 ? `${(c / 100).toFixed(2).replace('.', ',')} €` : `${c / 100} €`)
+  if (short) return `${from}${euros(cents)}, ${euros(cents * people)} à ${people}`.replace(/(\d) €|(dès|à) /g, (m) => m.replace(' ', '\u00a0'))
   return `${from}${euros(cents)} par personne · ${from}${euros(cents * people)} à ${people}`
 }

@@ -28,7 +28,7 @@ export {
 } from '../../../web/src/lib/paris-time'
 export { homeDay, homeIsStale, isOtherDay } from '../../../web/src/lib/home-freshness'
 export { hdImageUrl } from '../../../web/src/lib/images'
-export { formatPrice, formatPriceShort, formatDistance, formatArrondissement, pluralize, safeUrl } from '../../../web/src/lib/format'
+export { cardPrice, formatPrice, formatPriceShort, formatDistance, formatArrondissement, pluralize, safeUrl, typo } from '../../../web/src/lib/format'
 export { CATEGORIES, CATEGORY_BY_SLUG, INTENTS, ARRONDISSEMENTS } from '../../../web/src/lib/events/taxonomy'
 export {
   QUIZ_QUESTIONS,
@@ -56,8 +56,28 @@ export type { Tastes, Budget } from '../../../web/src/lib/tastes'
 export { cleanFrequency, frequencyMeta } from '../../../web/src/lib/letter/frequency'
 export { buildEventParams } from '../../../web/src/lib/events/params'
 export { containsBlockedWords, BLOCKED_REVIEW_MESSAGE } from '../../../web/src/lib/review-moderation'
-export { agendaState, countLabel, understoodChips } from '../../../web/src/lib/agenda-view'
+export { agendaState, countLabel, formatHour, premier, understoodChips } from '../../../web/src/lib/agenda-view'
 export { eventShareText } from '../../../web/src/lib/share-text'
+export { boxAbove, countLine, groupRows, rowTime, rowsIn } from '../../../web/src/lib/map-list'
+export type { Box, MapRow, MapRows } from '../../../web/src/lib/map-list'
+export {
+  BACK_TIMES,
+  BUDGETS as EVENING_BUDGETS,
+  MARGIN_MIN,
+  PEOPLE,
+  askedLine,
+  changeOne,
+  comparedReasons,
+  leaveLabel,
+  leaveOptions,
+  nothingTitle,
+  pickThree,
+  priceForPeople,
+  tightLabel,
+  timeline,
+} from '../../../web/src/lib/evening/evening'
+export type { BackId, BudgetId, LeaveId } from '../../../web/src/lib/evening/evening'
+export { findStation, nearestStation, stationBySlug, suggestStations } from '../../../web/src/lib/evening/stations'
 export type { EventQuery } from '../../../web/src/lib/events/types'
 export type * from '../../../web/src/lib/api-v1/contract'
 export type * from '../../../web/src/lib/api-v2/contract'

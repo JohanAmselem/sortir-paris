@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import MapView, { PROVIDER_DEFAULT, PROVIDER_GOOGLE, type Region } from 'react-native-maps'
 import Constants from 'expo-constants'
 import Supercluster, { type ClusterProperties, type PointFeature } from 'supercluster'
-import { LocateFixed } from 'lucide-react-native'
+import { List, LocateFixed } from 'lucide-react-native'
 import { router } from 'expo-router'
-import { buildEventParams } from '@/shared'
-import { Button, Chip, T } from '@/components/ui'
+import { boxAbove, buildEventParams, countLine, rowsIn } from '@/shared'
+import { Button, Chip, ErrorState, RowSkeleton, T } from '@/components/ui'
 import { ClusterMarker, VenueMarker } from '@/components/map/MapMarkers'
+import { OutingList } from '@/components/map/OutingList'
+import { OutingRows } from '@/components/map/OutingRows'
 import { VenuePanel, type SelectedVenue } from '@/components/map/VenuePanel'
-import { useMapData } from '@/lib/queries'
+import { useMapData, useMapRows } from '@/lib/queries'
 import { errorMessage } from '@/lib/api'
 import { track } from '@/lib/analytics'
 import { locate, locateMessage } from '@/lib/location'
@@ -31,6 +33,9 @@ const WHEN: Array<{ key: When; label: string }> = [
   { key: 'week', label: 'Cette semaine' },
   { key: 'month', label: 'Ce mois-ci' },
 ]
+
+/** La part de l'écran que la liste couvre : la carte reste visible et se déplace au-dessus. */
+const LIST_SHARE = 0.65
 
 /** Hauteur de la barre d'onglets flottante d'iOS (au-dessus de l'indicateur d'accueil). */
 const IOS_TAB_BAR = 58
@@ -65,8 +70,40 @@ function bboxOf(r: Region): [number, number, number, number] {
   return [r.longitude - r.longitudeDelta / 2, r.latitude - r.latitudeDelta / 2, r.longitude + r.longitudeDelta / 2, r.latitude + r.latitudeDelta / 2]
 }
 
+/** Le moment et « Gratuit », sur la carte comme sur la liste seule. */
+function Filters({ when, free, onWhen, onFree }: { when: When; free: boolean; onWhen: (w: When) => void; onFree: () => void }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips}>
+      {WHEN.map((w) => (
+        <Chip
+          key={w.key}
+          floating
+          small
+          label={w.label}
+          active={when === w.key}
+          onPress={() => {
+            onWhen(w.key)
+            track('filter', { type: 'map_when' })
+          }}
+        />
+      ))}
+      <Chip
+        floating
+        small
+        label="Gratuit"
+        active={free}
+        onPress={() => {
+          onFree()
+          track('filter', { type: 'map_free' })
+        }}
+      />
+    </ScrollView>
+  )
+}
+
 function MapScreen() {
   const insets = useSafeAreaInsets()
+  const { height: screenHeight } = useWindowDimensions()
   const mapRef = useRef<MapView>(null)
   const [when, setWhen] = useState<When>('tonight')
   const [free, setFree] = useState(false)
@@ -75,10 +112,37 @@ function MapScreen() {
   const [userShown, setUserShown] = useState(false)
   const [locating, setLocating] = useState(false)
   const [locationMsg, setLocationMsg] = useState<string | null>(null)
+  const [listOpen, setListOpen] = useState(false)
   const bottomOffset = Platform.OS === 'ios' ? insets.bottom + IOS_TAB_BAR : 16
 
   const params = useMemo(() => buildEventParams({ when, free }).toString(), [when, free])
   const map = useMapData(params)
+
+  // La liste : les mêmes sorties que les points, pour la partie de carte visible au-dessus d'elle.
+  const list = useMapRows(params, listOpen)
+  const listNow = useMemo(() => new Date(list.dataUpdatedAt), [list.dataUpdatedAt])
+  const rows = useMemo(() => {
+    if (!listOpen || !list.data) return null
+    const [west, south, east, north] = bboxOf(region)
+    return rowsIn(list.data.rows, boxAbove({ west, south, east, north }, LIST_SHARE))
+  }, [listOpen, list.data, region])
+
+  /** La liste couvre le bas : la carte glisse, pour garder au-dessus ce qu'on regardait, et revient à la fermeture. */
+  const slideMap = (way: 1 | -1) => {
+    const next = { ...region, latitude: region.latitude - (way * region.latitudeDelta * LIST_SHARE) / 2 }
+    setRegion(next)
+    mapRef.current?.animateToRegion(next, 300)
+  }
+  const openList = () => {
+    track('map_list')
+    setSelected(null)
+    setListOpen(true)
+    slideMap(1)
+  }
+  const closeList = () => {
+    setListOpen(false)
+    slideMap(-1)
+  }
 
   useEffect(() => {
     track('map_open')
@@ -133,6 +197,7 @@ function MapScreen() {
         selected={selected?.slug === v.slug}
         onPress={() => {
           track('map_select')
+          setListOpen(false)
           setSelected({ slug: v.slug, name: v.name, arr: v.arr, n: v.n })
         }}
       />
@@ -157,40 +222,27 @@ function MapScreen() {
         pitchEnabled={false}
         onPress={(e) => {
           // Toucher le fond de carte ferme le panneau (pas un marqueur).
-          if (e.nativeEvent.action !== 'marker-press') setSelected(null)
+          if (e.nativeEvent.action === 'marker-press') return
+          setSelected(null)
+          if (listOpen) closeList()
         }}
         accessibilityLabel="Carte des sorties à Paris">
         {markers}
       </MapView>
 
       <View style={[styles.top, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {WHEN.map((w) => (
-            <Chip
-              key={w.key}
-              floating
-              small
-              label={w.label}
-              active={when === w.key}
-              onPress={() => {
-                setWhen(w.key)
-                setSelected(null)
-                track('filter', { type: 'map_when' })
-              }}
-            />
-          ))}
-          <Chip
-            floating
-            small
-            label="Gratuit"
-            active={free}
-            onPress={() => {
-              setFree((f) => !f)
-              setSelected(null)
-              track('filter', { type: 'map_free' })
-            }}
-          />
-        </ScrollView>
+        <Filters
+          when={when}
+          free={free}
+          onWhen={(w) => {
+            setWhen(w)
+            setSelected(null)
+          }}
+          onFree={() => {
+            setFree((f) => !f)
+            setSelected(null)
+          }}
+        />
 
         {map.isFetching && !map.data ? (
           <View style={styles.status}>
@@ -220,17 +272,44 @@ function MapScreen() {
         ) : null}
       </View>
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Autour de moi"
-        accessibilityHint="Centre la carte sur ta position"
-        onPress={() => void centerOnMe()}
-        disabled={locating}
-        style={({ pressed }) => [styles.locate, { bottom: (selected ? 440 : 16) + bottomOffset, opacity: pressed ? 0.8 : 1 }]}>
-        {locating ? <ActivityIndicator color={colors.text} /> : <LocateFixed size={20} color={colors.text} />}
-        <Text style={styles.locateText}>Autour de moi</Text>
-      </Pressable>
+      {listOpen ? null : (
+        <View style={[styles.actions, { bottom: (selected ? 440 : 16) + bottomOffset }]} pointerEvents="box-none">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Voir la liste"
+            accessibilityHint="Les sorties de la carte, par heure"
+            onPress={openList}
+            style={({ pressed }) => [styles.action, { opacity: pressed ? 0.8 : 1 }]}>
+            <List size={20} color={colors.text} />
+            <Text style={styles.actionText}>Voir la liste</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Autour de moi"
+            accessibilityHint="Centre la carte sur ta position"
+            onPress={() => void centerOnMe()}
+            disabled={locating}
+            style={({ pressed }) => [styles.action, { opacity: pressed ? 0.8 : 1 }]}>
+            {locating ? <ActivityIndicator color={colors.text} /> : <LocateFixed size={20} color={colors.text} />}
+            <Text style={styles.actionText}>Autour de moi</Text>
+          </Pressable>
+        </View>
+      )}
 
+      {listOpen ? (
+        <OutingList
+          rows={rows}
+          more={!!list.data?.more}
+          error={list.error}
+          onRetry={() => void list.refetch()}
+          when={when}
+          moment={MOMENT[when]}
+          now={listNow}
+          height={Math.round(screenHeight * LIST_SHARE)}
+          bottomInset={bottomOffset}
+          onClose={closeList}
+        />
+      ) : null}
       {selected ? <VenuePanel venue={selected} params={params} bottomInset={bottomOffset} onClose={() => setSelected(null)} /> : null}
     </View>
   )
@@ -239,6 +318,7 @@ function MapScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   top: { position: 'absolute', left: 0, right: 0, top: 0 },
+  listHead: { paddingHorizontal: GUTTER, paddingTop: 16, paddingBottom: 8 },
   chips: { paddingHorizontal: GUTTER, gap: 8, paddingBottom: 8 },
   status: {
     marginHorizontal: GUTTER,
@@ -255,14 +335,14 @@ const styles = StyleSheet.create({
   },
   statusError: { backgroundColor: colors.hotSoft, borderColor: colors.hotSoft },
   statusText: { flex: 1, fontFamily: fonts.medium, fontSize: 14, lineHeight: 20, color: colors.text },
-  locate: {
-    position: 'absolute',
-    right: GUTTER,
+  /** Côte à côte, 8 points d'écart ; sur un écran très étroit ou un très grand texte, l'un sous l'autre. */
+  actions: { position: 'absolute', left: GUTTER, right: GUTTER, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
+  action: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 48,
-    paddingHorizontal: 18,
+    minHeight: 48,
+    paddingHorizontal: 16,
     borderRadius: radius.full,
     // Fond plein : une ombre sur un fond transparent se calcule mal sur iOS.
     backgroundColor: colors.surface,
@@ -274,17 +354,22 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 4,
   },
-  locateText: { fontFamily: fonts.semibold, fontSize: 15, color: colors.text },
+  actionText: { fontFamily: fonts.semibold, fontSize: 15, color: colors.text },
 })
 
 /**
  * Android sans clé Google Maps : react-native-maps ne peut pas créer la carte
- * (plantage natif). On ne la monte jamais ; on propose la liste « près de moi ».
+ * (plantage natif). On ne la monte jamais : la liste s'affiche seule (APP-003).
  */
-function MapUnavailable() {
+function ListScreen() {
   const insets = useSafeAreaInsets()
+  const [when, setWhen] = useState<When>('tonight')
+  const [free, setFree] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  const params = useMemo(() => buildEventParams({ when, free }).toString(), [when, free])
+  const list = useMapRows(params)
+  const now = useMemo(() => new Date(list.dataUpdatedAt), [list.dataUpdatedAt])
   const nearMe = async () => {
     setBusy(true)
     setMessage(null)
@@ -294,25 +379,39 @@ function MapUnavailable() {
     router.navigate({ pathname: '/agenda', params: { p: `when=tonight&lat=${r.coords.lat.toFixed(4)}&lng=${r.coords.lng.toFixed(4)}` } })
   }
   return (
-    <View style={[styles.screen, { paddingTop: insets.top + 24, paddingHorizontal: GUTTER }]}>
-      <T v="title1">
-        Autour de toi
-      </T>
-      <T v="small" style={{ marginTop: 8 }}>
-        La carte arrive bientôt sur Android. En attendant, voici ce qui commence près de toi, du plus proche au plus loin.
-      </T>
-      {message ? <T v="small" style={{ color: colors.error, marginTop: 12 }}>{message}</T> : null}
-      <Button label="Ce qui commence près de moi" loading={busy} onPress={nearMe} style={{ marginTop: 20 }} />
-      <Button
-        label="Toutes les sorties de ce soir"
-        kind="secondary"
-        style={{ marginTop: 10 }}
-        onPress={() => router.navigate({ pathname: '/agenda', params: { p: 'when=tonight' } })}
-      />
+    <View style={[styles.screen, { paddingTop: insets.top + 8 }]}>
+      <Filters when={when} free={free} onWhen={setWhen} onFree={() => setFree((f) => !f)} />
+      <View style={styles.listHead}>
+        <T v="title2" accessibilityRole="header">
+          {list.data ? countLine(list.data.rows.length, 'outings', list.data.more, MOMENT[when]) : `Les sorties, ${MOMENT[when]}`}
+        </T>
+        <T v="small" style={{ marginTop: 2 }}>
+          À Paris et autour, par heure
+        </T>
+        <Button label="Ce qui commence près de moi" kind="secondary" compact loading={busy} onPress={nearMe} style={{ marginTop: 12, alignSelf: 'flex-start' }} />
+        {message ? <T v="small" style={{ color: colors.error, marginTop: 8 }}>{message}</T> : null}
+      </View>
+      {list.data ? (
+        <OutingRows
+          rows={list.data.rows}
+          when={when}
+          now={now}
+          bottomInset={16}
+          empty={
+            <T v="small" style={{ paddingVertical: 16 }}>
+              Aucune sortie repérée pour ce créneau. Essaie un autre moment.
+            </T>
+          }
+        />
+      ) : list.isError ? (
+        <ErrorState message={errorMessage(list.error)} onRetry={() => void list.refetch()} />
+      ) : (
+        <RowSkeleton count={6} />
+      )}
     </View>
   )
 }
 
 export default function CarteScreen() {
-  return Platform.OS === 'android' && !ANDROID_KEY ? <MapUnavailable /> : <MapScreen />
+  return Platform.OS === 'android' && !ANDROID_KEY ? <ListScreen /> : <MapScreen />
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { backDate, comparedReasons, eventEnd, leaveOptions, nextChoice, nothingTitle, pickThree, priceForPeople, rankEvening, tightLabel, timeline, travelMinutes, unlocks, type EveningCriteria } from './evening'
-import { STATIONS, findStation, nearestStation, stationBySlug } from './stations'
+import { askedLine, backDate, changeOne, comparedReasons, eventEnd, leaveLabel, leaveOptions, nextChoice, nothingTitle, pickThree, priceForPeople, rankEvening, tightLabel, timeline, travelMinutes, unlocks, type EveningCriteria } from './evening'
+import { STATIONS, findStation, nearestStation, stationBySlug, suggestStations } from './stations'
 import type { CardEvent } from '../events/types'
 
 // Mercredi 23 décembre 2026, 18 h à Paris.
@@ -32,6 +32,15 @@ describe('stations', () => {
   it('trouve la plus proche, rien hors de la zone', () => {
     expect(nearestStation({ lat: 48.8675, lng: 2.3638 })?.slug).toBe('republique')
     expect(nearestStation({ lat: 45.76, lng: 4.83 })).toBeNull()
+  })
+  it('propose pendant qu’on écrit : ce qui commence ainsi, puis ce qui porte ce mot', () => {
+    expect(suggestStations('r')).toEqual([])
+    expect(suggestStations('répu')[0].name).toBe('République')
+    const lazare = suggestStations('lazare').map((s) => s.name)
+    expect(lazare).toContain('Saint-Lazare')
+    expect(suggestStations('port').length).toBe(5)
+    expect(suggestStations('port').every((s) => s.slug.startsWith('port'))).toBe(true)
+    expect(suggestStations('zzzz')).toEqual([])
   })
   it('chaque nom de la liste redonne sa station', () => {
     expect(STATIONS.filter((s) => findStation(s.name)?.slug !== s.slug)).toEqual([])
@@ -168,5 +177,35 @@ describe('les spectacles qui se rejouent (TRO-005)', () => {
     expect([c.endsAt, c.endKnown, c.event.endDate]).toEqual([at(21, 15), true, at(21, 15)])
     const [d] = rank([ev({ ...run, session: { minutes: null } })])
     expect([d.endsAt, d.endKnown, d.event.endDate]).toEqual([at(21, 30), false, null])
+  })
+})
+
+describe('dans l’appli (APP-002)', () => {
+  it('rappelle ce qu’on a demandé, sans les réponses « Libre »', () => {
+    expect(askedLine('République', '1900', '40', '2330')).toBe('République · 19 h · 40 € · rentrés avant 23 h 30')
+    expect(askedLine('Nation', 'maintenant', 'tous', 'libre')).toBe('Nation · maintenant')
+    expect(askedLine('Nation', '1930', 'gratuit', 'libre')).toBe('Nation · 19 h 30 · gratuit')
+    expect(leaveLabel('2000')).toBe('20 h')
+  })
+  it('écrit le prix à plusieurs en court, sans couper « à 2 »', () => {
+    const plain = (s: string | null) => s?.replaceAll('\u00a0', ' ')
+    const e = ev({ priceMin: 1450, priceMax: 3000 })
+    expect(plain(priceForPeople(e, 2, true))).toBe('dès 14,50 €, 29 € à 2')
+    expect(priceForPeople(e, 2, true)).toContain('à\u00a02')
+    expect(priceForPeople(e, 1, true)).toBeNull()
+    expect(priceForPeople(ev({ priceStatus: 'free', isFree: true, priceMin: 0, priceMax: 0 }), 3, true)).toBeNull()
+  })
+  it('« Changer celle-ci » ne touche pas aux autres, et repart du début quand tout a été vu', () => {
+    const pool = rank([ev({ cat: 'concerts' }), ev({ cat: 'theatre' }), ev({ cat: 'danse' }), ev({ cat: 'spectacles' })])
+    const shown = pickThree(pool)
+    const seen = shown.map((c) => c.event.id)
+    const one = changeOne(pool, shown, seen, 1)!
+    expect([one.shown[0], one.shown[2]]).toEqual([shown[0], shown[2]])
+    expect(seen).not.toContain(one.shown[1].event.id)
+    // La quatrième a été vue : on reprend celle qu'on avait écartée d'abord.
+    const two = changeOne(pool, one.shown, one.seen, 1)!
+    expect(two.shown[1].event.id).toBe(shown[1].event.id)
+    // Rien d'autre à montrer.
+    expect(changeOne(shown, shown, seen, 0)).toBeNull()
   })
 })

@@ -195,7 +195,7 @@ export default function EventScreen() {
   const onInvite = () => {
     if (invite.isPending) return
     // Sans compte aussi (PAR-003).
-    invite.mutate({ eventId: ev.id, at: chosen }, { onSuccess: (r) => void shareInvite(r.message) })
+    invite.mutate([{ id: ev.id, at: chosen }], { onSuccess: (r) => void shareInvite(r.message) })
   }
   const onCalendar = async () => {
     // Heure inconnue ou longue série : journée entière (le jour même pour une expo en cours).
@@ -361,9 +361,9 @@ export default function EventScreen() {
         <SaveButton event={card} size={20} style={styles.ctaSave} />
         {soldOut ? (
           <Button
-            label={tonight ? 'D’autres idées ce soir' : 'D’autres idées ce jour-là'}
+            label={tonight ? 'Trois autres idées ce soir' : 'D’autres idées ce jour-là'}
             trailing={<ArrowRight size={18} color={colors.white} />}
-            onPress={() => router.navigate({ pathname: '/agenda', params: { p: `when=${tonight ? 'tonight' : dayKey}`, t: String(Date.now()) } })}
+            onPress={() => (tonight ? router.push('/trois-choix') : router.navigate({ pathname: '/agenda', params: { p: `when=${dayKey}`, t: String(Date.now()) } }))}
             style={{ flex: 1 }}
           />
         ) : showCta ? (

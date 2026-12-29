@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { NavLink } from './nav-link'
 import { useSitePath } from '@/lib/use-site-path'
 import { cn } from '@/lib/utils'
 
@@ -16,7 +16,7 @@ export function HeaderNav({ items }: { items: Array<{ href: string; label: strin
         const prefixes = MATCHES[link.href] ?? [link.href]
         const active = prefixes.some((p) => pathname === p || pathname.startsWith(p + '/'))
         return (
-          <Link
+          <NavLink
             key={link.href}
             href={link.href}
             aria-current={active ? 'page' : undefined}
@@ -27,7 +27,7 @@ export function HeaderNav({ items }: { items: Array<{ href: string; label: strin
           >
             {link.label}
             {active && <span aria-hidden className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent" />}
-          </Link>
+          </NavLink>
         )
       })}
     </nav>

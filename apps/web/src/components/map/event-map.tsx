@@ -7,7 +7,7 @@ import 'mapbox-gl/dist/mapbox-gl.css'
 import { CalendarDays, ChevronDown, ChevronUp, Loader2, LocateFixed, X } from 'lucide-react'
 import { EventCard } from '@/components/events/event-card'
 import { CATEGORIES } from '@/lib/events/taxonomy'
-import { MAPBOX_STYLE_URL, themeColor } from '@/lib/map-style'
+import { MAPBOX_STYLE_URL, inFrench, themeColor } from '@/lib/map-style'
 import { monthTitle } from '@/lib/agenda-view'
 import { nextMonthKeys } from '@/lib/paris-time'
 import type { CardEvent, EventPage } from '@/lib/events/types'
@@ -44,6 +44,8 @@ interface MapState {
   free: boolean
   /** Hide cinemas: hundreds of séances otherwise drown the map. */
   noCinema?: boolean
+  /** Filtres venus de la liste (quartier, prix, mot…), sans bouton à eux dans la barre. */
+  extra?: { params: string; label: string } | null
 }
 
 export interface EventMapProps {
@@ -52,7 +54,8 @@ export interface EventMapProps {
 }
 
 function stateParams(s: MapState) {
-  const p = new URLSearchParams({ when: s.when })
+  const p = new URLSearchParams(s.extra?.params)
+  p.set('when', s.when)
   if (s.cat) p.set('cat', s.cat)
   if (s.free) p.set('free', '1')
   if (s.noCinema && s.cat !== 'cinema') p.set('xcat', 'cinema')
@@ -110,6 +113,10 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
     })
 
     m.on('load', () => {
+      for (const layer of m.getStyle()?.layers ?? []) {
+        const field = layer.type === 'symbol' ? layer.layout?.['text-field'] : null
+        if (field && JSON.stringify(field).includes('"name_en"')) m.setLayoutProperty(layer.id, 'text-field', inFrench(field))
+      }
       // Couleurs du thème « Nuit », lues dans la feuille de style (jetons de globals.css).
       const ink = themeColor('--color-ink')
       const paper = themeColor('--color-paper')
@@ -347,6 +354,13 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
       {/* Quand, et quoi : les mêmes choix que l'Agenda */}
       <div className="absolute inset-x-0 top-0 z-10 p-3">
         <div className="rail scrollbar-hide mx-0 px-0 pb-1" role="group" aria-label="Quand ?">
+          {state.extra && (
+            <button type="button" onClick={() => setState((s) => ({ ...s, extra: null }))} className={cn(chip, on, 'inline-flex max-w-[70vw] items-center gap-1.5')}>
+              <span className="truncate">{state.extra.label}</span>
+              <X className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="sr-only">(retirer)</span>
+            </button>
+          )}
           {WHEN.map((w) => (
             <button
               key={w.id}
@@ -417,7 +431,7 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
         </div>
         {!isPreset(state.when) && (
           <p className="t-small mt-1 inline-flex rounded-full bg-paper/85 px-3 py-1 font-semibold text-ink backdrop-blur-md">
-            {pickedDay ? new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${pickedDay}T12:00:00Z`)) : monthTitle(pickedMonth, now)}
+            {pickedDay ? new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${pickedDay}T12:00:00Z`)) : pickedMonth ? monthTitle(pickedMonth, now) : 'Période choisie dans l’agenda'}
           </p>
         )}
       </div>

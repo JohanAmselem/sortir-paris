@@ -16,6 +16,8 @@ interface SiteSearchProps {
   /** Champ plus haut (accueil, Agenda). */
   size?: 'md' | 'lg'
   autoFocus?: boolean
+  /** Nom de la zone pour les lecteurs d’écran : l’en-tête et la page ont chacun la leur. */
+  landmark?: string
   id?: string
 }
 
@@ -24,7 +26,7 @@ interface SiteSearchProps {
  * frappe, et la validation ouvre l'Agenda (`/agenda?q=`), qui comprend les dates
  * (« Angèle en mars », « jazz samedi »).
  */
-export function SiteSearch({ initial = '', className, size = 'md', autoFocus, id }: SiteSearchProps) {
+export function SiteSearch({ initial = '', className, size = 'md', autoFocus, id, landmark = 'Rechercher une sortie' }: SiteSearchProps) {
   const router = useRouter()
   const [q, setQ] = useState(initial)
   const [items, setItems] = useState<Item[]>([])
@@ -96,6 +98,7 @@ export function SiteSearch({ initial = '', className, size = 'md', autoFocus, id
   return (
     <form
       role="search"
+      aria-label={landmark}
       onSubmit={submit}
       className={cn('relative', className)}
       onBlur={(e) => {

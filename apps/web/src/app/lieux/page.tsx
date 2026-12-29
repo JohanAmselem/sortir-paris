@@ -56,7 +56,7 @@ export default async function LieuxPage({ searchParams }: Props) {
         <DataUnavailable />
       ) : (
         <>
-          <form role="search" action="/lieux" className="relative max-w-2xl">
+          <form role="search" aria-label="Rechercher un lieu" action="/lieux" className="relative max-w-2xl">
             <label htmlFor="recherche-lieu" className="sr-only">
               Chercher un lieu
             </label>

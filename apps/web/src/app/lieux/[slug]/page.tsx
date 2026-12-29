@@ -85,7 +85,7 @@ export default async function VenuePage({ params }: Props) {
             </a>
           )}
           {hasGeo && (
-            <Link href={`/carte?lat=${venue.lat}&lng=${venue.lng}&zoom=15`} className={link}>
+            <Link href={`/carte?lat=${venue.lat}&lng=${venue.lng}&zoom=15&when=week`} className={link}>
               Autour de ce lieu
             </Link>
           )}

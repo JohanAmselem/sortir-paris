@@ -156,6 +156,7 @@ export function ArtistAlertSearch({
     <div className={className}>
       <form
         role="search"
+        aria-label="Rechercher un artiste"
         onSubmit={(e) => {
           e.preventDefault()
           if (selected) return
@@ -184,7 +185,8 @@ export function ArtistAlertSearch({
             placeholder="Un groupe, une chanteuse, un DJ…"
             autoComplete="off"
             maxLength={120}
-            aria-controls={`${id}-list`}
+            // Annoncée seulement quand la liste est là.
+            aria-controls={!selected && (suggestions.length > 0 || canUseTyped) ? `${id}-list` : undefined}
             className="t-body h-12 w-full rounded-full border border-border-strong bg-surface pl-11 pr-11 text-ink placeholder:text-text-muted focus:border-ink focus:outline-none"
           />
           {loading ? (

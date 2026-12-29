@@ -45,6 +45,15 @@ Retour arrière : `0012_appli_mobile_RETOUR_ARRIERE.sql`, après avoir redéploy
 
 À appliquer **avant** de déployer le code. Retour arrière : `0016_mesure_visites_RETOUR_ARRIERE.sql`.
 
+### État du billet (29 décembre 2026)
+
+| Fichier | Quoi | Risque |
+|---|---|---|
+| `0017_etat_du_billet.sql` | Sur `events` : ce que la source dit du billet (« complet », en vente, inconnu), l’état retenu pour la fiche affichée, et le contrôle quotidien des liens de billetterie. | Faible : sept colonnes ajoutées, « inconnu » partout au départ ; aucune sortie modifiée |
+
+À appliquer **avant** de déployer `feat/audit-29-12` : le site et l’import lisent ces colonnes.
+Retour arrière : `0017_etat_du_billet_RETOUR_ARRIERE.sql`, après avoir redéployé un code qui ne les lit plus.
+
 ## Appliquer
 
 Supabase, SQL Editor : coller le contenu de chaque fichier dans l’ordre, puis *Run*. Ou en ligne de commande :

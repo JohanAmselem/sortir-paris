@@ -19,7 +19,7 @@ export function HeaderSearch() {
   return (
     <>
       <div className="flex-1" />
-      {!hasOwn && <SiteSearch className="hidden w-full max-w-sm lg:block" id="recherche-entete" />}
+      {!hasOwn && <SiteSearch landmark="Recherche du site" className="hidden w-full max-w-sm lg:block" id="recherche-entete" />}
       {!hasOwn && (
         <button
           type="button"
@@ -34,7 +34,7 @@ export function HeaderSearch() {
       )}
       {open && (
         <div id="recherche-mobile" className="absolute inset-x-0 top-full border-b border-border bg-paper px-4 py-3 lg:hidden">
-          <SiteSearch autoFocus id="recherche-mobile-champ" />
+          <SiteSearch landmark="Recherche du site" autoFocus id="recherche-mobile-champ" />
         </div>
       )}
     </>

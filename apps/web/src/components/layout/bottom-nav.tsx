@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { NavLink } from './nav-link'
 import { useSitePath } from '@/lib/use-site-path'
 import { Bookmark, CalendarDays, Map, Moon } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -33,7 +33,7 @@ export function BottomNav() {
           const active = (href === '/' && pathname === '/') || prefixes.some((p) => pathname === p || pathname.startsWith(p + '/'))
           return (
             <li key={href}>
-              <Link
+              <NavLink
                 href={href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
@@ -43,7 +43,7 @@ export function BottomNav() {
               >
                 <Icon className="h-6 w-6" strokeWidth={active ? 2.2 : 1.8} aria-hidden />
                 {label}
-              </Link>
+              </NavLink>
             </li>
           )
         })}

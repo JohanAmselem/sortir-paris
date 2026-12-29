@@ -33,7 +33,7 @@ Ce soir, demain, ce week-end ou près de toi : notre choix en grandes photos, ch
 Une seule recherche qui comprend « jazz samedi », « Angèle en mars » ou « concert 14 février ». Les mois défilent avec leur nombre de sorties, un jour se choisit d’un geste, et la liste est rangée par jour, année comprise.
 
 **Tout Paris, chaque jour à jour**
-Plus de 20 000 sorties : concerts, expositions, théâtre, humour, danse, cinéma, festivals, ateliers, visites, soirées. Des grandes scènes (Accor Arena, Zénith, Olympia, Philharmonie…) aux petites salles.
+Des milliers de sorties à Paris, mises à jour chaque jour : concerts, expositions, théâtre, humour, danse, cinéma, festivals, ateliers, visites, soirées. Des grandes scènes (Accor Arena, Zénith, Olympia, Philharmonie…) aux petites salles.
 
 **La carte et « autour de moi »**
 Ce qui se passe près de toi, ce soir, ce week-end ou ce mois-ci, lieu par lieu.

@@ -24,6 +24,7 @@ import { bucketNow, diversify, safeQueryEvents } from '@/lib/events/query'
 import { effectiveEnd, formatCountdown, formatFullWhen, formatLongDay, formatShortDay, isLongRun, parisISODate, parisMonthKey, urgencyBadge } from '@/lib/paris-time'
 import { formatHour, premier } from '@/lib/agenda-view'
 import { cardPrice, formatEuros, formatPrice, looksCancelled, safeUrl, sourceLabel, typo } from '@/lib/format'
+import { eventShareText } from '@/lib/share-text'
 import { safeJsonLd } from '@/lib/json-ld'
 import { absoluteUrl } from '@/lib/site'
 
@@ -292,7 +293,7 @@ export default async function EventPage({ params }: Props) {
             />
             <div className="absolute inset-0 bg-linear-to-b from-surface-dark/40 via-transparent via-30% to-paper md:hidden" aria-hidden />
             <div className="absolute right-3 top-3 flex gap-2">
-              <ShareButton title={event.title} className="border-0 bg-surface-dark/55 backdrop-blur-md hover:bg-surface-dark/75" />
+              <ShareButton title={event.title} text={eventShareText(event)} className="border-0 bg-surface-dark/55 backdrop-blur-md hover:bg-surface-dark/75" />
             </div>
             {soldOut ? (
               <span className="t-micro absolute left-3 top-4 rounded-md bg-ink px-2 py-1 text-paper">Complet</span>

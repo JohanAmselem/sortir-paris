@@ -104,7 +104,10 @@ export function HomeTop({ initial, dateLines, nowIso, failed = false }: HomeTopP
         </div>
         <Link href="/trois-choix" className="mt-3 flex min-h-14 max-w-2xl items-center gap-3 rounded-2xl bg-accent-soft px-4 py-2.5 text-ink transition-colors hover:bg-accent/25">
           <Dices className="h-6 w-6 shrink-0 text-accent" aria-hidden />
-          <span className="t-body min-w-0 flex-1 font-semibold leading-snug">Tu hésites ? Trois sorties selon ton budget</span>
+          <span className="min-w-0 flex-1 leading-snug">
+            <span className="t-body block font-semibold">Trois idées pour ce soir</span>
+            <span className="t-small block text-text-secondary">Départ, budget, heure de retour</span>
+          </span>
           <ChevronRight className="h-5 w-5 shrink-0 text-accent" aria-hidden />
         </Link>
         {error && (

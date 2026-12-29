@@ -67,9 +67,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Trop de requêtes, réessaie dans un instant.' }, { status: 429, headers: { 'Retry-After': String(rl.retryAfter) } })
   }
   const query = parseEventParams(req.nextUrl.searchParams)
-  // The map shows everything in the window; geolocation only recentres it.
-  query.near = null
-  query.q = null
+  // The map shows everything in the window; geolocation only recentres it. A station named
+  // in the Agenda (`pres`) is a filter, like the words of the search: they come along.
+  if (!query.station) query.near = null
   if (!query.when) query.when = 'week'
   try {
     const data = await withTimeout(load(query), MAP_TIMEOUT_MS + 1500, 'map')

@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 
 interface ShareButtonProps {
   title: string
+  /** Ce qui accompagne le lien : titre, date complète, lieu et prix. */
   text?: string
   url?: string
   className?: string
@@ -13,9 +14,11 @@ interface ShareButtonProps {
 
 export function ShareButton({ title, text, url, className }: ShareButtonProps) {
   const [copied, setCopied] = useState(false)
+  const done = text ? 'Texte et lien copiés' : 'Lien copié'
 
   const handleShare = async () => {
     const shareUrl = url || window.location.href
+    const message = text ? `${text}\n${shareUrl}` : shareUrl
 
     // Try native share first (mobile)
     if (navigator.share) {
@@ -29,13 +32,13 @@ export function ShareButton({ title, text, url, className }: ShareButtonProps) {
 
     // Fallback: copy to clipboard
     try {
-      await navigator.clipboard.writeText(shareUrl)
+      await navigator.clipboard.writeText(message)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
       // Fallback fallback
       const input = document.createElement('input')
-      input.value = shareUrl
+      input.value = text ? `${text.replace(/\n/g, ' · ')} ${shareUrl}` : shareUrl
       document.body.appendChild(input)
       input.select()
       document.execCommand('copy')
@@ -53,10 +56,10 @@ export function ShareButton({ title, text, url, className }: ShareButtonProps) {
         'flex h-11 w-11 items-center justify-center rounded-full border border-border-strong bg-surface transition-colors hover:border-ink active:scale-95',
         className
       )}
-      aria-label={copied ? 'Lien copié' : 'Partager'}
+      aria-label={copied ? done : 'Partager'}
     >
       {copied ? <Check className="h-[18px] w-[18px] text-success" aria-hidden /> : <Share2 className="h-[18px] w-[18px] text-ink" aria-hidden />}
-      <span className="sr-only" aria-live="polite">{copied ? 'Lien copié' : ''}</span>
+      <span className="sr-only" aria-live="polite">{copied ? done : ''}</span>
     </button>
   )
 }

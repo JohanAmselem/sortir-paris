@@ -121,6 +121,7 @@ export function ArtistsManager({ initial, spotifyImport = false }: { initial: Fo
     <div>
       <form
         role="search"
+        aria-label="Rechercher un artiste"
         onSubmit={(e) => {
           e.preventDefault()
           const exact = suggestions.find((s) => s.key === key)
@@ -141,7 +142,8 @@ export function ArtistsManager({ initial, spotifyImport = false }: { initial: Fo
             placeholder="Un groupe, une chanteuse, un DJ…"
             autoComplete="off"
             maxLength={120}
-            aria-controls={`${listId}-list`}
+            // Annoncée seulement quand la liste est là.
+            aria-controls={suggestions.length > 0 || canFollowTyped ? `${listId}-list` : undefined}
             className="t-body h-12 w-full rounded-full border border-border-strong bg-surface pl-11 pr-11 text-ink placeholder:text-text-muted focus:border-ink focus:outline-none"
           />
           {loading && <Loader2 className="absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-text-muted" aria-hidden />}

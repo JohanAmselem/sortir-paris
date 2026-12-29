@@ -23,7 +23,7 @@ AGENDA : JUSQU’EN 2028
 Une seule recherche qui comprend « jazz samedi », « Angèle en mars » ou « concert 14 février ». Les mois défilent avec leur nombre de sorties, un jour se choisit d’un geste, et la liste est rangée par jour, année comprise.
 
 TOUT PARIS, CHAQUE JOUR À JOUR
-Plus de 20 000 sorties : concerts, expositions, théâtre, humour, danse, cinéma, festivals, ateliers, visites, soirées. Des grandes scènes (Accor Arena, Zénith, Olympia, Philharmonie…) aux petites salles.
+Des milliers de sorties à Paris, mises à jour chaque jour : concerts, expositions, théâtre, humour, danse, cinéma, festivals, ateliers, visites, soirées. Des grandes scènes (Accor Arena, Zénith, Olympia, Philharmonie…) aux petites salles.
 
 LA CARTE ET « AUTOUR DE MOI »
 Ce qui se passe près de toi, ce soir, ce week-end ou ce mois-ci, lieu par lieu.

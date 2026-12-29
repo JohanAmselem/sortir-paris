@@ -104,6 +104,15 @@ jobs:
           MEILISEARCH_WRITE_KEY: ${{ secrets.MEILISEARCH_WRITE_KEY }}
           MEILISEARCH_API_KEY: ${{ secrets.MEILISEARCH_API_KEY }}
         run: python cron.py --post
+      - name: Liens de billetterie des sorties mises en avant
+        # Une centaine de pages, à un rythme lent. Deux échecs espacés sortent une fiche des sélections.
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: scrapers
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python cron.py --links
       - name: Contrôle des sorties mises en avant
         # Résultat dans le résumé de l'exécution ; ne bloque jamais la suite.
         if: ${{ always() && !cancelled() }}

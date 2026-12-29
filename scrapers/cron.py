@@ -6,6 +6,7 @@ Usage:
     python cron.py --source paris_opendata     # one (or several, comma-separated) sources
     python cron.py --all                       # every enabled source
     python cron.py --post                      # geocode, venue links, promote, series, dedup, categories, expiry
+    python cron.py --links                     # booking pages of the ~100 events we recommend
     python cron.py --source dice --dry-run     # fetch + validate only, no database
     python cron.py --list
 
@@ -272,12 +273,35 @@ def run_post() -> list:
     return problems
 
 
+def run_links() -> list:
+    """Contrôle des sorties mises en avant, puis état du billet affiché (pipelines/links.py)."""
+    from pipelines.ingest import get_db_connection
+    from pipelines.links import check_links
+    from pipelines.maintenance import show_tickets
+
+    problems = []
+    conn = get_db_connection()
+    for name, step in (("links", lambda: check_links(conn)), ("tickets", lambda: show_tickets(conn))):
+        set_budget(12 * 60)
+        try:
+            step()
+        except Exception as e:
+            problems.append(f"links/{name}: {type(e).__name__}: {e}")
+            traceback.print_exc()
+            conn.rollback()
+        finally:
+            set_budget(None)
+    conn.close()
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Paname Club — scraping cron")
     parser.add_argument("--source", help="source name(s), comma-separated")
     parser.add_argument("--group", choices=GROUPS)
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--post", action="store_true", help="geocode + dedup + expiry + Meilisearch sync")
+    parser.add_argument("--links", action="store_true", help="check the booking pages of the ~100 events we recommend")
     parser.add_argument("--dry-run", action="store_true", help="fetch + validate only (no DB)")
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args()
@@ -297,6 +321,8 @@ def main() -> int:
         problems += run_sources(specs, dry_run=args.dry_run)
     if args.post and not args.dry_run:
         problems += run_post()
+    if args.links and not args.dry_run:
+        problems += run_links()
 
     elapsed = (datetime.now(timezone.utc) - start).total_seconds()
     print(f"\n{'=' * 60}\n  Done in {elapsed:.0f}s")

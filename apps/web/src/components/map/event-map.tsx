@@ -4,18 +4,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import mapboxgl from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
-import { CalendarDays, ChevronDown, ChevronUp, Loader2, LocateFixed, X } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronUp, Loader2, LocateFixed, TramFront, X } from 'lucide-react'
 import { EventCard } from '@/components/events/event-card'
 import { CATEGORIES } from '@/lib/events/taxonomy'
 import { MAPBOX_STYLE_URL, inFrench, themeColor } from '@/lib/map-style'
 import { monthTitle } from '@/lib/agenda-view'
+import type { Station } from '@/lib/evening/stations'
+import { STATION_KM, listTitle, rowsIn, type Box, type ListTab } from '@/lib/map-list'
 import { nextMonthKeys } from '@/lib/paris-time'
 import type { CardEvent, EventPage } from '@/lib/events/types'
 import { track } from '@/lib/analytics'
 import { cn } from '@/lib/utils'
+import { OutingList, countLine, useMapRows } from './outing-list'
+import { StationField } from './station-field'
 
 const TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN || ''
 const PARIS: [number, number] = [2.3488, 48.8566]
+/** Sans fond de carte après ce délai, on montre la liste : elle ne dépend pas de la carte. */
+const STYLE_WAIT_MS = 12_000
 
 /** Le même choix de date que l'Agenda : une fenêtre, un mois ou un jour. */
 const WHEN = [
@@ -81,6 +87,20 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
   const [panelOpen, setPanelOpen] = useState(false)
   const [geo, setGeo] = useState<{ status: 'idle' | 'loading' | 'error'; message?: string }>({ status: 'idle' })
   const nowIso = useMemo(() => new Date().toISOString(), [])
+  const [attempt, setAttempt] = useState(0)
+  const [box, setBox] = useState<Box | null>(null)
+  const [tab, setTab] = useState<ListTab>(initialState.cat === 'cinema' ? 'cinema' : 'outings')
+  const [stationOpen, setStationOpen] = useState(false)
+  const [station, setStation] = useState<Station | null>(null)
+  // Fermée, sur téléphone, la liste ne télécharge rien.
+  const [wide] = useState(() => window.matchMedia('(min-width: 768px)').matches)
+  const list = useMapRows(useMemo(() => stateParams(state).toString(), [state]), tab, wide || panelOpen || mapError != null)
+
+  /** Ce que la liste montre : la zone de la carte, ou les alentours de la station quand il n'y a pas de carte. */
+  const rows = useMemo(
+    () => (list.data ? rowsIn(list.data.rows, mapError ? (station ? { lat: station.lat, lng: station.lng, km: STATION_KM } : null) : box) : null),
+    [list.data, mapError, station, box]
+  )
 
   // ── Init map ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -102,14 +122,28 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
         cooperativeGestures: false,
       })
     } catch {
-      setMapError('Ton navigateur ne peut pas afficher la carte (WebGL indisponible).')
+      setMapError('Ton navigateur ne peut pas afficher la carte.')
       return
     }
     map.current = m
+    // Le fond de carte vient d'un prestataire : refus, panne ou lenteur, la liste prend le relais.
+    let styled = false
+    const fail = () => {
+      if (map.current !== m) return
+      map.current = null
+      setReady(false)
+      setMapError('La carte ne s’affiche pas.')
+      setTimeout(() => m.remove(), 0)
+    }
+    const slow = setTimeout(() => !styled && fail(), STYLE_WAIT_MS)
+    m.on('style.load', () => {
+      styled = true
+      clearTimeout(slow)
+    })
     m.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-left')
     m.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right')
     m.on('error', (e) => {
-      if (String(e.error?.message ?? '').match(/401|403|token/i)) setMapError('La carte est momentanément indisponible.')
+      if (!styled || String(e.error?.message ?? '').match(/401|403|token/i)) fail()
     })
 
     m.on('load', () => {
@@ -211,10 +245,12 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
 
     track('map_open')
     return () => {
+      clearTimeout(slow)
+      if (map.current !== m) return
       m.remove()
       map.current = null
     }
-  }, [initialView])
+  }, [initialView, attempt])
 
   // ── Data ─────────────────────────────────────────────────────────────────
   const loadData = useCallback(async (s: MapState) => {
@@ -251,6 +287,7 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
       .map((f) => f.properties)
       .sort((a, b2) => b2.n - a.n)
     setVisible(inView)
+    setBox({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() })
     const c = m.getCenter()
     const p = stateParams(state)
     p.set('lat', c.lat.toFixed(4))
@@ -289,7 +326,11 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
 
   // Close selection with Escape.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSelected(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setSelected(null)
+      setStationOpen(false)
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
@@ -301,6 +342,7 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
       (pos) => {
         const lngLat: [number, number] = [pos.coords.longitude, pos.coords.latitude]
         setGeo({ status: 'idle' })
+        setStation(null)
         if (!map.current) return
         if (pos.coords.latitude < 48.1 || pos.coords.latitude > 49.3 || pos.coords.longitude < 1.4 || pos.coords.longitude > 3.6) {
           setGeo({ status: 'error', message: 'Tu sembles loin de Paris : on reste centré sur la ville.' })
@@ -319,23 +361,59 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
     )
   }
 
-  const focusVenue = (v: VenueProps) => {
-    const f = data?.features.find((x) => x.properties.slug === v.slug)
-    if (f && map.current) map.current.easeTo({ center: f.geometry.coordinates as [number, number], zoom: Math.max(map.current.getZoom(), 15) })
-    setSelected(v)
+  /** La station reste sur l'appareil : seule la carte bouge, et la liste avec elle. */
+  const goToStation = (s: Station) => {
+    setStation(s)
+    setStationOpen(false)
+    setSelected(null)
+    setGeo({ status: 'idle' })
+    userMarker.current?.remove()
+    if (!map.current) return
+    const el = document.createElement('div')
+    el.className = 'h-4 w-4 rounded-full border-[3px] border-ink bg-accent-strong shadow-glow'
+    el.setAttribute('role', 'img')
+    el.setAttribute('aria-label', `Station ${s.name}`)
+    userMarker.current = new mapboxgl.Marker({ element: el }).setLngLat([s.lng, s.lat]).addTo(map.current)
+    map.current.flyTo({ center: [s.lng, s.lat], zoom: 14.5 })
   }
 
   const totalVisible = visible.reduce((s, v) => s + v.n, 0)
   const now = new Date(nowIso)
 
+  const title = listTitle(state.when, now)
+  // Une catégorie choisie, ou « Sans cinéma » : une seule liste, pas d'onglets.
+  const tabs = !state.cat && !state.noCinema ? { tab, onTab: setTab } : null
+
   if (mapError) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 bg-surface p-6 text-center">
-        <p className="t-title2 text-ink">Carte indisponible</p>
-        <p className="t-body max-w-sm text-text-secondary">{mapError}</p>
-        <Link href="/agenda" className="t-body inline-flex h-11 items-center rounded-full bg-ink px-5 font-semibold text-paper">
-          Voir l’agenda
-        </Link>
+      <div className="h-full overflow-y-auto bg-paper">
+        <div className="mx-auto max-w-2xl px-4 pb-10 pt-6">
+          <h2 className="t-title1 text-ink">{title}</h2>
+          <p className="t-small mt-1 text-text-secondary" role="status">
+            {mapError} La liste, elle, fonctionne.{' '}
+            {TOKEN && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMapError(null)
+                  setAttempt((n) => n + 1)
+                }}
+                className="-my-3 inline-flex min-h-11 items-center font-semibold text-accent underline"
+              >
+                Réessayer
+              </button>
+            )}
+          </p>
+          {state.extra && (
+            <button type="button" onClick={() => setState((s) => ({ ...s, extra: null }))} className="t-small mt-3 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border border-ink bg-ink px-4 font-semibold text-paper">
+              <span className="truncate">{state.extra.label}</span>
+              <X className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="sr-only">(retirer)</span>
+            </button>
+          )}
+          <StationField className="mt-4" value={station} onPick={setStation} onClear={() => setStation(null)} />
+          <OutingList list={list} rows={rows} place={station ? `à moins de 1,5 km de ${station.name}` : 'à Paris et autour'} hint={station ? 'Essaie une autre station.' : 'Change de date dans l’agenda.'} when={state.when} filters={stateParams(state)} tabs={tabs} now={now} showCount className="mt-2" />
+        </div>
       </div>
     )
   }
@@ -436,15 +514,37 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
         )}
       </div>
 
-      {/* Locate */}
-      <button
-        type="button"
-        onClick={locate}
-        className="t-small absolute right-3 top-32 z-10 flex h-11 items-center gap-2 rounded-full border border-border-strong bg-paper/85 px-4 font-semibold text-ink shadow-md backdrop-blur-md md:top-28"
-      >
-        {geo.status === 'loading' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <LocateFixed className="h-4 w-4 text-accent" aria-hidden />}
-        Autour de moi
-      </button>
+      {/* Autour d'une station (rien n'est demandé), ou de moi (le navigateur demande) */}
+      <div className="absolute inset-x-3 top-32 z-10 flex justify-between gap-2 md:left-auto md:top-28 md:justify-end">
+        <div className="relative min-w-0">
+          <button
+            type="button"
+            aria-expanded={stationOpen}
+            aria-controls="choix-station"
+            onClick={() => {
+              setStationOpen((o) => !o)
+              setGeo({ status: 'idle' })
+            }}
+            className="t-small flex h-11 max-w-full items-center gap-2 rounded-full border border-border-strong bg-paper/85 px-4 font-semibold text-ink shadow-md backdrop-blur-md"
+          >
+            <TramFront className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+            <span className="truncate">{station ? station.name : 'Autour d’une station'}</span>
+          </button>
+          {stationOpen && (
+            <div id="choix-station" className="absolute left-0 top-13 w-[min(20rem,calc(100vw-1.5rem))] rounded-2xl border border-border-strong bg-paper p-3 shadow-xl md:left-auto md:right-0">
+              <StationField autoFocus value={null} onPick={goToStation} />
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={locate}
+          className="t-small flex h-11 shrink-0 items-center gap-2 rounded-full border border-border-strong bg-paper/85 px-4 font-semibold text-ink shadow-md backdrop-blur-md"
+        >
+          {geo.status === 'loading' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <LocateFixed className="h-4 w-4 text-accent" aria-hidden />}
+          Autour de moi
+        </button>
+      </div>
 
       {(loading || dataError || geo.status === 'error') && (
         <div className="t-small absolute left-1/2 top-44 z-10 -translate-x-1/2 rounded-full bg-ink px-4 py-2 font-semibold text-paper shadow-md md:top-40" role="status">
@@ -460,7 +560,7 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
 
       {/* Panel: selected venue, or venues in view */}
       <section
-        aria-label={selected ? `Programme de ${selected.name}` : 'Lieux dans cette zone'}
+        aria-label={selected ? `Programme de ${selected.name}` : 'Sorties dans cette zone'}
         className={cn(
           'absolute inset-x-0 bottom-0 z-20 flex max-h-[70%] flex-col rounded-t-2xl border-t border-border-strong bg-paper shadow-xl transition-[max-height] md:inset-y-3 md:left-3 md:right-auto md:top-40 md:max-h-none md:w-[380px] md:rounded-2xl md:border',
           !panelOpen && !selected && 'max-h-[96px] md:max-h-none'
@@ -480,10 +580,15 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
             </div>
           ) : (
             <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setPanelOpen((o) => !o)} aria-expanded={panelOpen}>
-              <p className="t-title3 text-ink">
-                {counting ? 'Chargement…' : `${totalVisible.toLocaleString('fr-FR')} sortie${totalVisible > 1 ? 's' : ''} dans cette zone`}
-              </p>
-              <p className="t-small text-text-secondary">{counting ? 'On cherche les sorties autour' : `${visible.length} ${visible.length > 1 ? 'lieux' : 'lieu'} · zoome pour affiner`}</p>
+              {/* Fermée (mobile) : combien. Ouverte, et sur ordinateur : la liste par heure. */}
+              <span className={cn('block', panelOpen ? 'hidden' : 'md:hidden')}>
+                <span className="t-title3 block text-ink">{counting ? 'Chargement…' : `${totalVisible.toLocaleString('fr-FR')} sortie${totalVisible > 1 ? 's' : ''} dans cette zone`}</span>
+                <span className="t-small block text-text-secondary">{counting ? 'On cherche les sorties autour' : `${visible.length} ${visible.length > 1 ? 'lieux' : 'lieu'} · zoome pour affiner`}</span>
+              </span>
+              <span className={cn(panelOpen ? 'block' : 'hidden md:block')}>
+                <span className="t-title3 block text-ink">{title}</span>
+                <span className="t-small block text-text-secondary">{!rows ? 'On cherche les sorties autour' : countLine(rows.length, tab, list.data!.more, 'dans cette zone')}</span>
+              </span>
             </button>
           )}
           {selected ? (
@@ -514,27 +619,8 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
                 ))}
               </div>
             )
-          ) : visible.length === 0 ? (
-            <p className="t-body py-4 text-text-secondary">{loading || counting ? 'Chargement…' : 'Aucun lieu dans cette zone. Dézoome ou change de filtre.'}</p>
           ) : (
-            <ul className="divide-y divide-border">
-              {visible.slice(0, 60).map((v) => (
-                <li key={v.slug}>
-                  <button type="button" onClick={() => focusVenue(v)} className="flex min-h-12 w-full items-center gap-3 py-3 text-left">
-                    <span className={cn('t-small flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-bold text-paper', v.free > 0 ? 'bg-free' : 'bg-accent')}>
-                      {v.n}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="t-body block truncate font-semibold text-ink">{v.name}</span>
-                      <span className="t-small block truncate text-text-secondary">
-                        {v.top}
-                        {v.arr ? ` · ${v.arr}` : ''}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <OutingList list={list} rows={rows} place="dans cette zone" hint="Dézoome ou change de filtre." when={state.when} filters={stateParams(state)} tabs={tabs} now={now} />
           )}
         </div>
       </section>

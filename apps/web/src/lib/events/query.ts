@@ -7,12 +7,14 @@ import 'server-only'
 import { unstable_cache } from 'next/cache'
 import { events, venues, categories, withStatementTimeout } from '@sortir/db'
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
-import { DEFAULT_DURATION_MS, LONG_RUN_MS, resolveWindow, type TimeWindow } from '@/lib/paris-time'
+import { DEFAULT_DURATION_MS, LONG_RUN_MS, isLongRun, resolveWindow, type TimeWindow } from '@/lib/paris-time'
 import { INTENT_RULES, NOT_ONE_EVENING_REGEX, OUTING_CATEGORIES, RECURRING_CLASS_CATEGORIES, TOPIC_RULES } from './taxonomy'
 import { ACCENTS_FROM, ACCENTS_TO, filmSlug, foldText } from './fold'
 import { workLikePattern } from './works-utils'
 import { SIGNATURE_VENUE_REGEX, isSignatureVenue } from '@/lib/venues-signature'
+import { cardPrice } from '@/lib/format'
 import { hdImageUrl } from '@/lib/images'
+import type { MapRows } from '@/lib/map-list'
 import { plainText } from '@/lib/plain-text'
 import { GENRE_BY_SLUG, MUSIC_CATEGORIES } from '@/lib/tastes'
 import { searchTokens, tokenMatch } from '@/lib/search/tokens'
@@ -568,6 +570,52 @@ async function runQuery(query: EventQuery): Promise<EventPage> {
     const nextCursor = sort === 'soon' && hasMore && last ? encodeCursor(last, windowStart) : null
     return { events: cards, total, hasMore, nextCursor }
   })
+}
+
+/** Au-delà, la liste de la carte renvoie vers l'agenda : un téléphone ne télécharge pas un mois entier. */
+const MAP_ROWS_MAX = 2500
+
+/** Les sorties d'une période, une par ligne et triées par heure, pour la liste de la carte (/api/map/list). */
+export async function loadMapRows(query: EventQuery): Promise<MapRows> {
+  const now = bucketNow()
+  const { where, window } = buildConditions(query, now)
+  const windowStart = window?.start ?? now
+  const start = startSql(windowStart)
+  // Ni texte ni photo : la liste n'en montre pas.
+  const { shortDesc: _shortDesc, imageUrl: _imageUrl, ...columns } = cardColumns
+  const rows = await withStatementTimeout(STATEMENT_TIMEOUT_MS * 2, (tx) =>
+    tx
+      .select({ ...columns, startDate: start, timeKnown: timeKnownSql })
+      .from(events)
+      .innerJoin(venues, eq(events.venueId, venues.id))
+      .leftJoin(categories, eq(events.categoryId, categories.id))
+      .where(and(where, sql`${venues.lat} is not null`, sql`${venues.lng} is not null`))
+      .orderBy(asc(sql`(case when ${start} < ${ts(windowStart)} then 1 else 0 end)`), asc(start), asc(events.id))
+      .limit(MAP_ROWS_MAX + 1)
+  )
+  return {
+    more: rows.length > MAP_ROWS_MAX,
+    rows: rows.slice(0, MAP_ROWS_MAX).map((r) => {
+      const e = toCard({ ...r, shortDesc: null, imageUrl: null })
+      const price = cardPrice(e)
+      const area = e.venue!.arrondissement ?? e.venue!.city
+      // Une fin donnée par la source : celle de la séance, ou celle de la fiche quand elle tient en une soirée.
+      const until = e.session?.minutes ? new Date(new Date(e.startDate).getTime() + e.session.minutes * 60_000).toISOString() : isLongRun(e) ? null : e.endDate
+      return {
+        slug: e.slug,
+        title: e.title,
+        start: e.startDate,
+        ...(e.timeKnown ? { timeKnown: true } : {}),
+        ...(e.timeKnown && until ? { until } : {}),
+        price: e.soldOut ? 'Complet' : price.tone === 'unknown' ? 'Prix inconnu' : price.label,
+        ...(e.soldOut || price.tone === 'unknown' ? { tone: 'unknown' as const } : price.tone === 'free' ? { tone: 'free' as const } : {}),
+        venue: e.venue!.name,
+        ...(area ? { area } : {}),
+        lat: e.venue!.lat!,
+        lng: e.venue!.lng!,
+      }
+    }),
+  }
 }
 
 /** Cinema séances are grouped per film unless the query targets precise events. */

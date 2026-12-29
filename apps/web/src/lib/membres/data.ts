@@ -1,6 +1,6 @@
 import 'server-only'
 import { sql } from 'drizzle-orm'
-import { db, withStatementTimeout } from '@sortir/db'
+import { withStatementTimeout } from '@sortir/db'
 import { shortName, type Member } from './liste'
 
 /** Les plus récents seulement, au-delà : la page le dit. */

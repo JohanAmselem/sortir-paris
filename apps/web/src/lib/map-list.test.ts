@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boxAbove, countLine, groupRows, isOneDay, listParams, listTitle, rowTime, rowsIn, type MapRow } from './map-list'
+import { boxAbove, countLine, groupRows, isOneDay, listParams, listTitle, rowTime, rowsIn, zoneLine, type MapRow } from './map-list'
 
 const NOW = new Date('2026-12-28T17:45:00Z') // lundi 28 décembre, 18 h 45 à Paris
 const row = (slug: string, start: string, more: Partial<MapRow> = {}): MapRow => ({ slug, title: slug, start, timeKnown: true, price: '10 €', venue: 'Salle', lat: 48.86, lng: 2.35, ...more })
@@ -85,5 +85,10 @@ describe('la liste de l’appli (APP-003)', () => {
     expect(countLine(303, 'outings', false, 'ce soir')).toBe('303 sorties ce soir')
     expect(countLine(1, 'outings', false, 'demain')).toBe('1 sortie demain')
     expect(countLine(2500, 'outings', true, 'ce mois-ci')).toBe('Sorties ce mois-ci')
+  })
+  it('barre repliée : ne range pas le cinéma sous « sorties »', () => {
+    expect(zoneLine(52, true)).toBe('52 sorties et séances dans cette zone')
+    expect([zoneLine(1, true), zoneLine(0, true)]).toEqual(['1 sortie ou séance dans cette zone', '0 sortie ou séance dans cette zone'])
+    expect([zoneLine(12, false), zoneLine(1, false)]).toEqual(['12 sorties dans cette zone', '1 sortie dans cette zone'])
   })
 })

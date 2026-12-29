@@ -81,7 +81,7 @@ test('les anciennes adresses redirigent', async ({ page }) => {
 test('la carte charge les lieux', async ({ page }) => {
   await page.goto('/carte')
   // Avec ou sans fond de carte (en local, Mapbox refuse l'adresse), les mêmes sorties se lisent en liste (CAR-001).
-  await expect(page.getByText(/sorties? (dans cette zone|à Paris et autour)/).first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText(/sorties?( (et|ou) séances?)? (dans cette zone|à Paris et autour)/).first()).toBeVisible({ timeout: 20_000 })
   if (await page.getByText('La carte ne s’affiche pas').isVisible()) {
     await expect(page.locator('main a[href^="/evenements/"]').first()).toBeVisible()
   }

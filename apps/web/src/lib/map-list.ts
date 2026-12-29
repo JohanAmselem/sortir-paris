@@ -82,6 +82,12 @@ export function countLine(n: number, tab: ListTab, more: boolean, place: string)
   return `${n.toLocaleString('fr-FR')} ${tab === 'cinema' ? 'séance' : 'sortie'}${n > 1 ? 's' : ''} ${place}`
 }
 
+/** La barre repliée de la carte : quand ses pastilles réunissent sorties et cinéma, elle le dit. */
+export function zoneLine(n: number, both: boolean): string {
+  if (!both) return countLine(n, 'outings', false, 'dans cette zone')
+  return `${n.toLocaleString('fr-FR')} ${n > 1 ? 'sorties et séances' : 'sortie ou séance'} dans cette zone`
+}
+
 /**
  * Un panneau couvre le bas de la carte : la zone encore visible au-dessus. `covered` : la part couverte, de 0 à 1.
  */

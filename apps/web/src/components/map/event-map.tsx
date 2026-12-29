@@ -10,7 +10,7 @@ import { CATEGORIES } from '@/lib/events/taxonomy'
 import { MAPBOX_STYLE_URL, inFrench, themeColor } from '@/lib/map-style'
 import { monthTitle } from '@/lib/agenda-view'
 import type { Station } from '@/lib/evening/stations'
-import { countLine, listTitle, rowsIn, STATION_KM, type Box, type ListTab } from '@/lib/map-list'
+import { countLine, listTitle, rowsIn, STATION_KM, zoneLine, type Box, type ListTab } from '@/lib/map-list'
 import { nextMonthKeys } from '@/lib/paris-time'
 import type { CardEvent, EventPage } from '@/lib/events/types'
 import { track } from '@/lib/analytics'
@@ -525,10 +525,19 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
               setStationOpen((o) => !o)
               setGeo({ status: 'idle' })
             }}
-            className="t-small flex h-11 max-w-full items-center gap-2 rounded-full border border-border-strong bg-paper/85 px-4 font-semibold text-ink shadow-md backdrop-blur-md"
+            className="t-small flex h-11 max-w-full items-center gap-2 rounded-full border border-border-strong bg-paper/85 px-4 max-[359px]:px-3 font-semibold text-ink shadow-md backdrop-blur-md"
           >
             <TramFront className="h-4 w-4 shrink-0 text-accent" aria-hidden />
-            <span className="truncate">{station ? station.name : 'Autour d’une station'}</span>
+            <span className="truncate">
+              {station ? (
+                station.name
+              ) : (
+                <>
+                  <span className="md:hidden">Une station</span>
+                  <span className="hidden md:inline">Autour d’une station</span>
+                </>
+              )}
+            </span>
           </button>
           {stationOpen && (
             <div id="choix-station" className="absolute left-0 top-13 w-[min(20rem,calc(100vw-1.5rem))] rounded-2xl border border-border-strong bg-paper p-3 shadow-xl md:left-auto md:right-0">
@@ -539,7 +548,7 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
         <button
           type="button"
           onClick={locate}
-          className="t-small flex h-11 shrink-0 items-center gap-2 rounded-full border border-border-strong bg-paper/85 px-4 font-semibold text-ink shadow-md backdrop-blur-md"
+          className="t-small flex h-11 shrink-0 items-center gap-2 rounded-full border border-border-strong bg-paper/85 px-4 max-[359px]:px-3 font-semibold text-ink shadow-md backdrop-blur-md"
         >
           {geo.status === 'loading' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <LocateFixed className="h-4 w-4 text-accent" aria-hidden />}
           Autour de moi
@@ -563,7 +572,7 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
         aria-label={selected ? `Programme de ${selected.name}` : 'Sorties dans cette zone'}
         className={cn(
           'absolute inset-x-0 bottom-0 z-20 flex max-h-[70%] flex-col rounded-t-2xl border-t border-border-strong bg-paper shadow-xl transition-[max-height] md:inset-y-3 md:left-3 md:right-auto md:top-40 md:max-h-none md:w-[380px] md:rounded-2xl md:border',
-          !panelOpen && !selected && 'max-h-[96px] md:max-h-none'
+          !panelOpen && !selected && 'max-h-24 md:max-h-none'
         )}
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
@@ -582,7 +591,7 @@ export function EventMap({ initialView, initialState }: EventMapProps) {
             <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setPanelOpen((o) => !o)} aria-expanded={panelOpen}>
               {/* Fermée (mobile) : combien. Ouverte, et sur ordinateur : la liste par heure. */}
               <span className={cn('block', panelOpen ? 'hidden' : 'md:hidden')}>
-                <span className="t-title3 block text-ink">{counting ? 'Chargement…' : `${totalVisible.toLocaleString('fr-FR')} sortie${totalVisible > 1 ? 's' : ''} dans cette zone`}</span>
+                <span className="t-title3 block text-balance text-ink">{counting ? 'Chargement…' : zoneLine(totalVisible, Boolean(tabs))}</span>
                 <span className="t-small block text-text-secondary">{counting ? 'On cherche les sorties autour' : `${visible.length} ${visible.length > 1 ? 'lieux' : 'lieu'} · zoome pour affiner`}</span>
               </span>
               <span className={cn(panelOpen ? 'block' : 'hidden md:block')}>

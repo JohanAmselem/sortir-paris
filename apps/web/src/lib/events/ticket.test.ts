@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { freshTicket, nextOpenDate, schemaAvailability, soldOutSeen } from './ticket'
+import { freshTicket, nextOpenDate, schemaAvailability, soldOutSeen, ofVenue } from './ticket'
 
 const NOW = new Date('2026-12-28T17:45:00Z')
 const seen = (seenAt: string | null, source: string | null = 'venue_lacigale') => ({ state: 'sold_out' as const, seenAt, source })
@@ -35,5 +35,21 @@ describe('état du billet : ce que dit la billetterie, et seulement ça', () => 
     const start = '2026-12-28T19:00:00Z'
     expect(nextOpenDate([d('2026-12-28T19:30:00Z'), d('2027-01-10T19:00:00Z', 'sold_out'), d('2027-01-14T19:30:00Z')], start)?.startDate).toBe('2027-01-14T19:30:00Z')
     expect(nextOpenDate([d(start)], start)).toBeUndefined()
+  })
+})
+
+describe('« sur le site de… »', () => {
+  it('accorde l’article au nom du lieu', () => {
+    const cases: Record<string, string> = {
+      'La Cigale': 'de La Cigale',
+      'L’Olympia': 'de L’Olympia',
+      'Le Grand Rex': 'du Grand Rex',
+      'Les Étoiles': 'des Étoiles',
+      'Palais des Congrès de Paris': 'du Palais des Congrès de Paris',
+      'Théâtre de la Ville': 'du Théâtre de la Ville',
+      'Accor Arena': 'd’Accor Arena',
+      'Salle Pleyel': 'de Salle Pleyel',
+    }
+    for (const [name, text] of Object.entries(cases)) expect(ofVenue(name)).toBe(text)
   })
 })

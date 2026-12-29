@@ -44,7 +44,7 @@ interface Filters {
   /** Liste « déjà à l'affiche » (expos, saisons) au lieu de la liste par date. */
   affiche: boolean
   /** Critères lus dans une phrase, sans bouton à eux : heure, station, genre… (mêmes noms que l'adresse du site). */
-  extra: Partial<Record<(typeof EXTRA)[number], string>>
+  extra: Partial<Record<(typeof EXTRA)[number] | 'mood', string>>
 }
 
 const EXTRA = ['hour', 'pres', 'topic', 'genre'] as const
@@ -54,6 +54,7 @@ const EMPTY: Filters = { q: '', when: null, cats: [], price: null, arr: [], zone
 function fromParams(p: string | undefined): Filters {
   const sp = new URLSearchParams(p ?? '')
   const csv = (k: string) => (sp.get(k) ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+  const mood = csv('mood').filter((m) => m !== 'en-famille').join(',')
   return {
     ...EMPTY,
     q: sp.get('q') ?? '',
@@ -64,7 +65,7 @@ function fromParams(p: string | undefined): Filters {
     zone: sp.get('zone') === 'paris' || sp.get('zone') === 'banlieue' ? (sp.get('zone') as 'paris' | 'banlieue') : null,
     family: csv('mood').includes('en-famille'),
     affiche: sp.get('affiche') === '1',
-    extra: Object.fromEntries(EXTRA.map((k) => [k, sp.get(k)]).filter(([, v]) => v)),
+    extra: Object.fromEntries([...EXTRA.map((k) => [k, sp.get(k)]), ['mood', mood]].filter(([, v]) => v)),
   }
 }
 
@@ -75,7 +76,8 @@ function toParams(f: Filters, opts: { noCinema: boolean }): string {
   if (f.when) sp.set('when', f.when)
   if (f.cats.length) sp.set('cat', f.cats.join(','))
   else if (opts.noCinema) sp.set('xcat', 'cinema')
-  if (f.family) sp.set('mood', 'en-famille')
+  const mood = [f.family ? 'en-famille' : null, f.extra.mood].filter(Boolean).join(',')
+  if (mood) sp.set('mood', mood)
   if (f.price === 'free') sp.set('free', '1')
   else if (f.price) sp.set('max', f.price)
   if (f.arr.length) sp.set('arr', f.arr.join(','))
@@ -199,10 +201,17 @@ export default function Agenda() {
   // Date lue dans le texte (« Angèle en mars ») : le texte cherché est alors le reste.
   const dateFromText = !f.when && !f.raw && understood?.when ? understood.when : null
   // Ce qui a été lu dans la phrase, devenu de vrais filtres : chaque étiquette et chaque compteur part de là.
-  const state = f.q.trim() && !f.raw && understood && !list.isPlaceholderData ? agendaState(new URLSearchParams(listParams), understood) : null
-  const read = state ? { ...fromParams(state.toString()), near: f.near } : f
+  const typedText = !!f.q.trim() && !f.raw
+  const hasExtra = Object.keys(f.extra).length > 0
+  const state = (typedText || hasExtra) && understood && !list.isPlaceholderData ? agendaState(new URLSearchParams(listParams), understood) : null
+  const read = state && typedText ? { ...fromParams(state.toString()), near: f.near } : f
   const textQ = read.q
-  const chips = state && understood ? understoodChips(understood, state, f.q) : []
+  // Sans texte, on ne montre que ce qui n'a pas déjà son bouton (« Quand », « Quoi », « Filtres ») : jamais un filtre caché.
+  const chips = !state || !understood
+    ? []
+    : typedText
+      ? understoodChips(understood, state, f.q)
+      : understoodChips(understood, state).filter((c) => /^(hour|pres|q|genre-|topic-|mood-(?!en-famille))/.test(c.key))
   const said = chips.some((c) => c.key !== 'q')
   // Mois (toujours) et jours du mois choisi : mêmes filtres, sans la date.
   const month = monthOf(f.when) ?? monthOf(dateFromText)
@@ -236,12 +245,20 @@ export default function Agenda() {
     return groupByDay(rest, dayCounts, now)
   }, [events, dayCounts, f.near, f.affiche, hasOngoing])
 
+  /** Un filtre changé à la main part de ce qui a été compris ; il ne reste dans le champ que le texte cherché. */
+  const change: typeof setF = (next) => {
+    if (state && typedText) setText(read.q)
+    setF((x) => {
+      const from = state && typedText ? read : x
+      return typeof next === 'function' ? next(from) : next
+    })
+  }
+
   const setWhen = (when: string | null) => {
     track('agenda_when', { kind: when ? (when.length === 7 ? 'month' : 'day') : 'all' })
     Haptics.selectionAsync().catch(() => {})
     // Une date choisie à la main remplace celle lue dans le texte.
-    if (dateFromText) setText(textQ)
-    setF((x) => (dateFromText ? { ...read, when } : { ...x, when }))
+    change((x) => ({ ...x, when }))
   }
   const toggleNear = async () => {
     if (f.near) return setF((x) => ({ ...x, near: null }))
@@ -253,8 +270,8 @@ export default function Agenda() {
     setSheet(null)
     showToast(locateMessage(r.reason))
   }
-  const filterCount = (f.price ? 1 : 0) + (f.arr.length || f.zone ? 1 : 0) + (f.near ? 1 : 0) + (f.family ? 1 : 0)
-  const active = filterCount > 0 || f.cats.length > 0 || !!f.when || Object.keys(f.extra).length > 0
+  const filterCount = (read.price ? 1 : 0) + (read.arr.length || read.zone ? 1 : 0) + (read.near ? 1 : 0) + (read.family ? 1 : 0)
+  const active = filterCount > 0 || f.cats.length > 0 || !!f.when || hasExtra
   /** Ouvre l'Agenda sur ces paramètres (étiquette retirée, proposition choisie). */
   const apply = (params: string) => {
     const next = fromParams(params)
@@ -268,7 +285,7 @@ export default function Agenda() {
   const fromText = dateFromText && understood?.whenLabel ? understood.whenLabel : null
 
   const whenText = f.when ? (whenLabel(f.when) ?? understood?.whenLabel ?? 'Dates') : fromText
-  const catText = f.cats.length === 1 ? CATEGORY_BY_SLUG[f.cats[0]]?.plural : f.cats.length ? `${f.cats.length} envies` : null
+  const catText = read.cats.length === 1 ? CATEGORY_BY_SLUG[read.cats[0]]?.plural : read.cats.length ? `${read.cats.length} envies` : null
 
   // Artistes et lieux : en tête seulement si on a tapé exactement leur nom.
   const typed = plain(textQ)
@@ -316,7 +333,7 @@ export default function Agenda() {
 
       {said ? (
         <View style={styles.understood}>
-          <T v="small">On a compris :</T>
+          <T v="small">{typedText ? 'On a compris :' : 'Filtres :'}</T>
           {chips.map((c) => (
             <Chip key={c.key} small label={c.label} active onPress={() => apply(c.params)} trailing={<X size={14} color={colors.bg} />} />
           ))}
@@ -507,7 +524,7 @@ export default function Agenda() {
         />
       )}
 
-      <FilterSheet sheet={sheet} onClose={() => setSheet(null)} f={f} setF={setF} locating={locating} onNear={() => void toggleNear()} title={sheet === 'when' ? 'Quand' : sheet === 'cat' ? 'Quoi' : 'Filtres'}>
+      <FilterSheet sheet={sheet} onClose={() => setSheet(null)} f={read} setF={change} locating={locating} onNear={() => void toggleNear()} title={sheet === 'when' ? 'Quand' : sheet === 'cat' ? 'Quoi' : 'Filtres'}>
         {sheet === 'when' ? (
           <WhenPicker
             when={f.when ?? dateFromText}

@@ -28,11 +28,19 @@ export function freshTicket(ticket: TicketInfo, lastSeenAt: string | null, now: 
   return 'unknown'
 }
 
+/** « de La Cigale », « du Palais des Congrès », « du Grand Rex » (Le Grand Rex), « d'Accor Arena ». */
+export function ofVenue(name: string): string {
+  if (/^Le\s/i.test(name)) return `du ${name.slice(3)}`
+  if (/^Les\s/i.test(name)) return `des ${name.slice(4)}`
+  if (/^(théâtre|palais|centre|musée|stade|zénith|studio|grand|petit|nouveau|cirque|casino|parc|jardin|château|club|café|cabaret|conservatoire|forum|gymnase|carreau|couvent|temple|bataclan|duc)(\s|$)/i.test(name)) return `du ${name}`
+  return /^[aeiouyéèêàâîôû]/i.test(name) ? `d’${name}` : `de ${name}`
+}
+
 /** « Vu le 28 décembre à 15 h 58 sur le site de La Cigale » : qui le dit, et quand. */
 export function soldOutSeen(ticket: TicketInfo, venueName: string | null | undefined, now: Date): string | null {
   if (!ticket.seenAt) return null
   const at = new Date(ticket.seenAt)
-  const by = ticket.source?.startsWith('venue_') ? (venueName ? `le site de ${venueName}` : 'le site du lieu') : ticket.source ? sourceLabel(ticket.source) : 'la billetterie'
+  const by = ticket.source?.startsWith('venue_') ? (venueName ? `le site ${ofVenue(venueName)}` : 'le site du lieu') : ticket.source ? sourceLabel(ticket.source) : 'la billetterie'
   return `Vu le ${premier(formatLongDay(at, now)).replace(/^\S+ /, '')} à ${formatHour(at)} sur ${by}`
 }
 

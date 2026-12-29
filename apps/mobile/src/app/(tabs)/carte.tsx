@@ -20,6 +20,9 @@ import { colors, fonts, GUTTER, radius } from '@/theme'
 type When = 'now' | 'tonight' | 'tomorrow' | 'weekend' | 'week' | 'month'
 type VenueProps = MapFeature['properties']
 
+/** La période, à la fin d'une phrase lue par le téléphone : « Le Point Virgule, 3 sorties ce soir ». */
+const MOMENT: Record<When, string> = { now: 'en ce moment', tonight: 'ce soir', tomorrow: 'demain', weekend: 'ce week-end', week: 'cette semaine', month: 'ce mois-ci' }
+
 const WHEN: Array<{ key: When; label: string }> = [
   { key: 'now', label: 'Maintenant' },
   { key: 'tonight', label: 'Ce soir' },
@@ -115,7 +118,7 @@ function MapScreen() {
     const p = f.properties as Partial<ClusterProperties> & Partial<VenueProps>
     if (p.cluster && p.cluster_id != null) {
       const id = p.cluster_id
-      return <ClusterMarker key={`c-${id}`} lat={lat} lng={lng} count={p.point_count ?? 0} onPress={() => zoomInto(id, lat, lng)} />
+      return <ClusterMarker key={`c-${id}`} lat={lat} lng={lng} count={p.point_count ?? 0} moment={MOMENT[when]} onPress={() => zoomInto(id, lat, lng)} />
     }
     const v = f.properties as VenueProps
     return (
@@ -125,6 +128,7 @@ function MapScreen() {
         lng={lng}
         name={v.name}
         count={v.n}
+        moment={MOMENT[when]}
         free={v.free > 0 && v.free === v.n}
         selected={selected?.slug === v.slug}
         onPress={() => {

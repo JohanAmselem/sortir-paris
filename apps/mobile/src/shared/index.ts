@@ -26,6 +26,7 @@ export {
   formatMonthLong,
   parisMonthKey,
 } from '../../../web/src/lib/paris-time'
+export { homeDay, homeIsStale, isOtherDay } from '../../../web/src/lib/home-freshness'
 export { hdImageUrl } from '../../../web/src/lib/images'
 export { formatPrice, formatPriceShort, formatDistance, formatArrondissement, pluralize, safeUrl } from '../../../web/src/lib/format'
 export { CATEGORIES, CATEGORY_BY_SLUG, INTENTS, ARRONDISSEMENTS } from '../../../web/src/lib/events/taxonomy'

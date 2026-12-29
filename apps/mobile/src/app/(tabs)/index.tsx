@@ -6,14 +6,14 @@
  *   Bientôt fini (sinon Expos du moment) · Alertes concerts.
  * « Demain » et les autres dates sont dans l'Agenda.
  */
-import { useCallback, useState } from 'react'
-import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, FlatList, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Bell, ChevronRight, Sparkles, UserRound } from 'lucide-react-native'
 import type { CardEvent, EnvieTile, HomeWhen } from '@/shared'
-import { formatShortDay, formatTime, hasTastes, hdImageUrl, isDeepNight } from '@/shared'
+import { formatShortDay, formatTime, hasTastes, hdImageUrl, homeDay, homeIsStale, isDeepNight, isOtherDay } from '@/shared'
 import { useDeadlines, useForYou, useHomeV2, useLetter, useSoon } from '@/lib/queries'
 import { useAuth } from '@/lib/auth'
 import { markTastesAsked, useLocalState } from '@/lib/local-store'
@@ -133,19 +133,74 @@ function ReasonCard({ event }: { event: CardEvent }) {
   )
 }
 
+/** Assez haut pour qu'un rechargement ne fasse pas perdre ce qu'on lit. */
+const TOP_PX = 40
+const CHECK_MS = 30_000
+/** Sans réseau, on ne redemande pas à chaque contrôle. */
+const RETRY_MS = 2 * 60_000
+
+interface Loaded {
+  at: number
+  reload: () => void
+}
+
+/**
+ * Le jour de l'accueil. Une appli laissée ouverte change de jour toute seule : à la date suivante, ou après
+ * 30 minutes, l'accueil se recharge. Si on est en train de lire plus bas, il attend le retour en haut.
+ */
+function useHomeDay(loaded: React.RefObject<Loaded>) {
+  const [now, setNow] = useState(() => new Date())
+  const top = useRef(true)
+  const tried = useRef(0)
+  const check = useCallback(() => {
+    if (AppState.currentState !== 'active' || !top.current) return
+    const t = new Date()
+    setNow((n) => (homeDay(n) === homeDay(t) ? n : t))
+    if (!homeIsStale(loaded.current.at, t) || t.getTime() - tried.current < RETRY_MS) return
+    tried.current = t.getTime()
+    loaded.current.reload()
+  }, [loaded])
+  useFocusEffect(
+    useCallback(() => {
+      check()
+      const timer = setInterval(check, CHECK_MS)
+      const sub = AppState.addEventListener('change', check)
+      return () => {
+        clearInterval(timer)
+        sub.remove()
+      }
+    }, [check])
+  )
+  const onScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const was = top.current
+      top.current = e.nativeEvent.contentOffset.y <= TOP_PX
+      if (top.current && !was) check()
+    },
+    [check]
+  )
+  return { now, onScroll }
+}
+
 export default function Sortir() {
   const [picked, setWhen] = useState<HomeWhen | null>(null)
-  const [deepNight] = useState(() => isDeepNight())
+  const loaded = useRef<Loaded>({ at: 0, reload: () => {} })
+  const { now, onScroll } = useHomeDay(loaded)
+  const deepNight = isDeepNight(now)
   // De minuit à 4 h : cette nuit. Rien d'ouvert, ou un serveur qui ne connaît pas la nuit : le soir qui vient.
   const first = useHomeV2(deepNight ? 'night' : 'tonight')
   const quiet = deepNight && !!first.data && (first.data.when !== 'night' || first.data.count === 0)
-  const when: HomeWhen = picked ?? (deepNight ? (quiet ? 'evening' : 'night') : 'tonight')
+  // Un choix de la nuit ne vaut plus le matin, et l'inverse.
+  const kept = picked && (picked === 'weekend' || deepNight === (picked === 'night' || picked === 'evening')) ? picked : null
+  const when: HomeWhen = kept ?? (deepNight ? (quiet ? 'evening' : 'night') : 'tonight')
   const [coords, setCoords] = useState<Coords | null>(null)
   const [locating, setLocating] = useState(false)
   const { session } = useAuth()
   const home = useHomeV2(when, coords)
-  const data = home.data
-  const whens = !deepNight ? WHENS : quiet ? [{ ...WHENS[0], key: 'evening' as const }, WHENS[1]] : nightWhens(new Date())
+  // Les sorties d'hier ne s'affichent plus sous la date d'aujourd'hui. Sans réseau, elles restent, avec leur date.
+  const outdated = home.dataUpdatedAt < now.getTime() && isOtherDay(home.dataUpdatedAt, now)
+  const data = outdated && !home.isError ? undefined : home.data
+  const whens = !deepNight ? WHENS : quiet ? [{ ...WHENS[0], key: 'evening' as const }, WHENS[1]] : nightWhens(now)
   const current = whens.find((w) => w.key === when) ?? whens[0]
   const forYou = useForYou()
   const deadlines = useDeadlines()
@@ -162,6 +217,9 @@ export default function Sortir() {
     if (forYou.isEnabled) void forYou.refetch()
     if (coords) void soon.refetch()
   }
+  useEffect(() => {
+    loaded.current = { at: home.dataUpdatedAt, reload: refreshAll }
+  })
 
   const toggleNear = async () => {
     if (coords) return setCoords(null)
@@ -173,7 +231,7 @@ export default function Sortir() {
   }
 
   const count = data && data.when === when ? data.count : null
-  const today = DATE_FMT.format(new Date())
+  const today = DATE_FMT.format(outdated && data ? new Date(home.dataUpdatedAt) : new Date(Math.max(now.getTime(), home.dataUpdatedAt)))
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -181,6 +239,8 @@ export default function Sortir() {
         contentInsetAdjustmentBehavior="automatic"
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: 40 }}
+        onScroll={onScroll}
+        scrollEventThrottle={100}
         refreshControl={<RefreshControl tintColor={colors.muted} refreshing={home.isRefetching && !home.isPlaceholderData} onRefresh={refreshAll} />}>
         <View style={styles.topbar}>
           <Text style={styles.logo} accessibilityRole="header" accessibilityLabel="Paname Club">

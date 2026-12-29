@@ -4,7 +4,7 @@
  */
 import { sql } from 'drizzle-orm'
 import { db, withStatementTimeout } from '@sortir/db'
-import { COMPTE } from '@/lib/mesure'
+import { BILLET, COMPTE } from '@/lib/mesure'
 
 export interface Mesure { jour: string; mesure: string; detail?: string; valeur: number }
 export interface LigneCompteur { jour: string; genre: string; cle: string; nombre: number }
@@ -26,6 +26,8 @@ const DETAILS: Record<string, string> = { page: 'pages', provenance: 'provenance
 
 /** Avant ce jour, des robots déguisés en navigateurs comptaient comme des visiteurs : ces lignes restent en base, sans être données. */
 export const SITE_DEPUIS = '2026-12-29'
+/** Le premier jour entier où les clics sur « Réserver » sont comptés. */
+export const BILLETS_DEPUIS = '2026-12-30'
 const ROBOTS = 'Robots écartés (hors total)'
 const CONNEXION = '/login'
 
@@ -48,6 +50,12 @@ export function mesuresDesCompteurs(lignes: LigneCompteur[], debuts: { site: str
       mesures.push({ jour: l.jour, mesure: 'comptes_depuis', detail: l.cle.slice(COMPTE.length), valeur: l.nombre })
       continue
     }
+    if (l.genre === 'provenance' && l.cle.startsWith(BILLET)) {
+      if (l.jour < BILLETS_DEPUIS) continue
+      mesures.push({ jour: l.jour, mesure: 'billetteries', detail: l.cle.slice(BILLET.length), valeur: l.nombre })
+      somme.set(`${l.jour}|billetterie_clics`, (somme.get(`${l.jour}|billetterie_clics`) ?? 0) + l.nombre)
+      continue
+    }
     const detail = l.genre === 'appareil' && l.cle === 'robot' ? ROBOTS : l.cle
     if (DETAILS[l.genre]) mesures.push({ jour: l.jour, mesure: DETAILS[l.genre], detail, valeur: l.nombre })
     const total = l.genre === 'page' ? 'pages_vues' : DETAILS[l.genre] ? null : l.genre
@@ -60,6 +68,7 @@ export function mesuresDesCompteurs(lignes: LigneCompteur[], debuts: { site: str
       for (const mesure of noms) mesures.push({ jour, mesure, valeur: somme.get(`${jour}|${mesure}`) ?? 0 })
   }
   ajouter(debuts.site, ['visiteurs', 'pages_vues', 'connexions_ouvertes'])
+  ajouter(debuts.site && (debuts.site > BILLETS_DEPUIS ? debuts.site : BILLETS_DEPUIS), ['billetterie_clics'])
   ajouter(debuts.appli, ['appli_utilisateurs', 'appli_ouvertures'])
   return mesures
 }

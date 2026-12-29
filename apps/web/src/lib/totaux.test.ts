@@ -64,6 +64,19 @@ describe('totaux par jour', () => {
     expect(m.filter((x) => x.mesure === 'provenances').map((x) => x.detail)).toEqual(['google'])
     expect(valeur(m, '2026-12-30', 'connexions_ouvertes')).toBe(0)
   })
+  it('compte les clics vers les billetteries à partir du premier jour entier', () => {
+    const clic = (jour: string, nom: string, nombre: number) => ({ jour, genre: 'provenance', cle: `billet:${nom}`, nombre })
+    const m = mesuresDesCompteurs(
+      [clic('2026-12-29', 'offi.fr', 9), clic('2026-12-30', 'billetreduc.com', 4), clic('2026-12-30', 'allocine.fr', 2)],
+      { site: '2026-12-29', appli: null }, '2026-12-28', '2026-12-31'
+    )
+    // Le 29, les clics n'ont été comptés qu'une partie de la journée : ce jour n'est pas donné.
+    expect(m.some((x) => x.jour === '2026-12-29' && /billet/.test(x.mesure))).toBe(false)
+    expect(valeur(m, '2026-12-30', 'billetterie_clics')).toBe(6)
+    expect(valeur(m, '2026-12-30', 'billetteries', 'billetreduc.com')).toBe(4)
+    expect(valeur(m, '2026-12-31', 'billetterie_clics')).toBe(0)
+    expect(m.some((x) => x.mesure === 'provenances')).toBe(false)
+  })
   it('dit le retour des membres en clair, et se tait sans membre assez ancien', () => {
     expect(retour(4, 90)).toBe('4 sur 90 (4 %)')
     expect(retour(0, 0)).toBeUndefined()

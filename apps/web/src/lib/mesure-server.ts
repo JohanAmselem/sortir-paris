@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { sql } from 'drizzle-orm'
 import { db } from '@sortir/db'
-import { COMPTE } from '@/lib/mesure'
+import { BILLET, COMPTE, billetterie } from '@/lib/mesure'
 import { clientIp, rateLimit } from '@/lib/rate-limit'
 
 /** Toujours la même réponse vide : la mesure ne gêne jamais la page, et un refus n'apprend rien à un robot. */
@@ -17,6 +17,17 @@ export async function compterInscription(depuis: string): Promise<void> {
   } catch (err) {
     console.error('[mesure] inscription', err instanceof Error ? err.message : 'erreur inconnue')
   }
+}
+
+/** Un clic de plus vers la billetterie de cette sortie ; une sortie inconnue ne compte pas. */
+export async function compterReservation(sortie: string): Promise<void> {
+  const [lien] = (await db.execute(sql`
+    select coalesce(nullif(booking_url, ''), source_url) as adresse from events where id = ${sortie}::uuid`)) as unknown as Array<{ adresse: string | null }>
+  const nom = billetterie(lien?.adresse)
+  if (!nom) return
+  await db.execute(sql`
+    select mesure_ajouter((now() at time zone 'Europe/Paris')::date, 'provenance', ${BILLET + nom})
+    from app_flags where key = 'mesure_visites' and enabled`)
 }
 
 /** Le corps d'un signal de mesure, ou `null` : hors production, trop fréquent, trop long ou illisible. */

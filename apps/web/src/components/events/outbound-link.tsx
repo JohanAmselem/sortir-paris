@@ -1,6 +1,7 @@
 'use client'
 
 import { track } from '@/lib/analytics'
+import { compterReservation } from '@/components/layout/page-counter'
 
 /** External link to tickets / organiser, tracked as the funnel's conversion. */
 export function OutboundLink({
@@ -28,7 +29,10 @@ export function OutboundLink({
       target="_blank"
       rel="noopener noreferrer nofollow"
       className={className}
-      onClick={() => track('outbound_click', { kind, domain, source, event: eventId })}
+      onClick={() => {
+        track('outbound_click', { kind, domain, source, event: eventId })
+        if (kind === 'booking') compterReservation(eventId)
+      }}
     >
       {children}
     </a>

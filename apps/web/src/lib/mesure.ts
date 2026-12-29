@@ -37,6 +37,23 @@ export function pageMesuree(chemin: unknown): string | null {
 /** Les inscriptions se rangent parmi les provenances, sous ce préfixe : « compte:/films/naza ». */
 export const COMPTE = 'compte:'
 
+/** Les clics sur « Réserver » aussi, par billetterie : « billet:billetreduc.com ». */
+export const BILLET = 'billet:'
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+/** La sortie réservée ; le nom de la billetterie est ensuite lu en base, jamais reçu du navigateur. */
+export const sortieReservee = (id: unknown): string | null => (typeof id === 'string' && UUID.test(id) ? id.toLowerCase() : null)
+
+/** « https://www.billetreduc.com/x » devient « billetreduc.com ». */
+export function billetterie(adresse: unknown): string | null {
+  if (typeof adresse !== 'string' || !/^https?:\/\//i.test(adresse)) return null
+  try {
+    return new URL(adresse).hostname.replace(/^www\./, '').slice(0, 100) || null
+  } catch {
+    return null
+  }
+}
+
 /** La page d'où part une inscription : celle où l'on revient ensuite, sinon celle lue juste avant la connexion. */
 export function pageInscription(retour: string, precedente: unknown): string {
   return (retour === '/' ? null : pageMesuree(retour)) ?? pageMesuree(precedente) ?? 'origine_inconnue'

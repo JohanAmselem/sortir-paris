@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ROBOT_UA, appareil, empreinte, pageInscription, pageMesuree, provenance, robotDeguise, versionAppli } from './mesure'
+import { ROBOT_UA, appareil, billetterie, empreinte, pageInscription, pageMesuree, provenance, robotDeguise, sortieReservee, versionAppli } from './mesure'
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1'
 
@@ -31,6 +31,16 @@ describe('pageInscription', () => {
     expect(pageInscription('/on-y-va/AbC123xyz456', null)).toBe('/on-y-va')
     expect(pageInscription('/', null)).toBe('origine_inconnue')
     expect(pageInscription('/', 'https://ailleurs.test/')).toBe('origine_inconnue')
+  })
+})
+
+describe('réservation', () => {
+  it('n’accepte qu’un numéro de sortie, et ne garde que le nom de la billetterie', () => {
+    expect(sortieReservee('0B7C1D2E-1111-4222-8333-444455556666')).toBe('0b7c1d2e-1111-4222-8333-444455556666')
+    for (const faux of ['billetreduc.com', "0b7c1d2e'; drop", '', null, 12]) expect(sortieReservee(faux)).toBeNull()
+    expect(billetterie('https://www.billetreduc.com/123/evt.htm?ref=x')).toBe('billetreduc.com')
+    expect(billetterie('https://billetterie.forumdesimages.fr/')).toBe('billetterie.forumdesimages.fr')
+    for (const faux of ['javascript:alert(1)', 'https://', '', null]) expect(billetterie(faux)).toBeNull()
   })
 })
 

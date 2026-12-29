@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from utils.normalize import (
     SERVICE_DEPARTMENTS,
+    TICKET_STATES,
     VALID_CATEGORIES,
     detect_category,
     far_from_zone,
@@ -115,6 +116,7 @@ class EventIn(BaseModel):
     is_online: bool = False
     artists: List[str] = Field(default_factory=list)
     on_sale_at: Optional[datetime] = None
+    ticket_state: str = "unknown"
 
     @field_validator("price_min", "price_max", mode="before")
     @classmethod
@@ -127,6 +129,11 @@ class EventIn(BaseModel):
     @classmethod
     def _price_status(cls, v):
         return v if v in ("free", "paid", "unknown") else "unknown"
+
+    @field_validator("ticket_state", mode="before")
+    @classmethod
+    def _ticket_state(cls, v):
+        return v if v in TICKET_STATES else "unknown"
 
     @field_validator("start_date", "end_date", "on_sale_at", mode="after")
     @classmethod
@@ -312,6 +319,7 @@ def validate(
     if _INSTITUTIONAL_RE.search(ev.title or ""):
         soft.append("institutional")
     if sold_out:
+        ev.ticket_state = "sold_out"  # « COMPLET » écrit dans le titre par la source
         soft.append("sold_out")
         if "complet" not in ev.tags_raw:
             ev.tags_raw.append("complet")

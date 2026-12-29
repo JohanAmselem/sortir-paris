@@ -13,7 +13,7 @@ from typing import Iterator, List, Optional, Union
 from bs4 import BeautifulSoup
 
 from utils.event import make_event
-from utils.normalize import absolute_url, clean_text, price_from_offers, FREE_PRICE
+from utils.normalize import absolute_url, clean_text, price_from_offers, ticket_state_from_offers, FREE_PRICE
 
 EVENT_TYPES = {
     "event", "musicevent", "theaterevent", "screeningevent", "exhibitionevent",
@@ -259,6 +259,7 @@ def event_from_jsonld(
         artists=tags,
         event_status=event_status,
         is_online=is_online,
+        ticket_state=ticket_state_from_offers(offers),
     )
 
 

@@ -389,6 +389,32 @@ def price_from_offers(offers) -> dict:
     return price_from_numbers(min(allv) / 100, max(allv) / 100)
 
 
+# État du billet (CAT-001) : ce que la source publie, jamais une déduction. « unknown » n'est
+# jamais lu comme « en vente ». Discontinued, OutOfStock et les valeurs maison (« GOOD »)
+# restent inconnus : mieux vaut se taire que dire « complet » à tort.
+TICKET_STATES = ("sold_out", "on_sale", "unknown")
+_ON_SALE = {"instock", "limitedavailability", "onlineonly", "instoreonly", "presale", "preorder"}
+
+
+def ticket_state(availability) -> str:
+    """schema.org availability (URL or bare word) → 'sold_out' | 'on_sale' | 'unknown'."""
+    word = re.split(r"[/#]", str(availability or "").strip().rstrip("/"))[-1].lower()
+    return "sold_out" if word == "soldout" else "on_sale" if word in _ON_SALE else "unknown"
+
+
+def ticket_state_from_offers(offers) -> str:
+    """Une offre encore en vente suffit : la séance n'est « complète » que si toutes le disent."""
+    offers = [o for o in (offers if isinstance(offers, list) else [offers]) if isinstance(o, dict)]
+    states = []
+    for o in offers:
+        inner = o.get("offers")
+        states.append(ticket_state_from_offers(inner) if inner and not o.get("availability")
+                      else ticket_state(o.get("availability")))
+    if "on_sale" in states:
+        return "on_sale"
+    return "sold_out" if states and set(states) == {"sold_out"} else "unknown"
+
+
 # ─────────────────────────────── categories ───────────────────────────────
 
 VALID_CATEGORIES = (

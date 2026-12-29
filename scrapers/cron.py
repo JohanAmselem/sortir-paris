@@ -206,7 +206,7 @@ def note_known_blocked(known: list) -> None:
 
 
 def run_post() -> list:
-    """Geocode → link venues → promote → series → dedup → stale → categories → artists → expire → purge
+    """Geocode → link venues → promote → series → dedup → tickets → stale → categories → artists → expire → purge
     (→ Meilisearch if MEILI_SYNC=1). Each step isolated; failures reported."""
     from pipelines.artists_backfill import backfill_artists
     from pipelines.dedup import run_dedup
@@ -218,6 +218,7 @@ def run_post() -> list:
         purge_old_events,
         reclassify_categories,
         reject_collapsed_series,
+        show_tickets,
     )
     from pipelines.venue_links import link_venues
     from utils.geocode import geocode_missing_venues
@@ -230,6 +231,7 @@ def run_post() -> list:
         ("promote", lambda: promote_geocoded(conn)),
         ("series", lambda: reject_collapsed_series(conn)),
         ("dedup", lambda: run_dedup(conn)),
+        ("tickets", lambda: show_tickets(conn)),  # after dedup: compares the duplicates of a card
         # after dedup (a fresh duplicate keeps its canonical visible), before expire
         ("stale", lambda: mask_stale_events(conn)),
         ("categories", lambda: reclassify_categories(conn)),

@@ -96,6 +96,9 @@ def collapse_series(
         first["series_sessions"] = len(sessions)
         if any(e.get("artists") for e in sessions):
             first["artists"] = list(dict.fromkeys(a for e in sessions for a in (e.get("artists") or [])))[:20]
+        states = {e.get("ticket_state") or "unknown" for e in sessions}
+        first["ticket_state"] = ("on_sale" if "on_sale" in states
+                                 else "sold_out" if states == {"sold_out"} else "unknown")
         if any(e.get("on_sale_at") for e in sessions):
             first["on_sale_at"] = _series_on_sale(sessions)
         replace[live[0]] = first

@@ -119,12 +119,16 @@ _UPDATE_SETS = [
     ("quality_score", "%(quality_score)s"),
     ("quality_reasons", "%(quality_reasons)s::jsonb"),
     ("on_sale_at", "COALESCE(%(on_sale_at)s::timestamptz, on_sale_at)"),
+    # Une lecture muette garde le dernier état connu ; il perd sa valeur avec l'âge (maintenance.TICKET_MAX_AGE).
+    ("ticket_state", "CASE WHEN %(ticket_state)s <> 'unknown' THEN %(ticket_state)s ELSE ticket_state END"),
 ]
 
 UPDATE_SQL = (
     "UPDATE events SET\n    "
     + ",\n    ".join(f"{c} = {e}" for c, e in _UPDATE_SETS)
-    + ",\n    last_seen_at = now(),\n    updated_at = now()\nWHERE id = %(id)s\n  AND ("
+    + ",\n    last_seen_at = now(),"
+    + "\n    ticket_checked_at = CASE WHEN %(ticket_state)s <> 'unknown' THEN now() ELSE ticket_checked_at END,"
+    + "\n    updated_at = now()\nWHERE id = %(id)s\n  AND ("
     + ", ".join(c for c, _ in _UPDATE_SETS)
     + ")\n  IS DISTINCT FROM ("
     + ", ".join(e for _, e in _UPDATE_SETS)
@@ -134,8 +138,12 @@ UPDATE_SQL = (
 # Unchanged rows still record that the source listed them today (expiry relies on it),
 # at most once every 6 hours: a cheap HOT update (no indexed column changes).
 TOUCH_SQL = """
-UPDATE events SET last_seen_at = now()
-WHERE id = ANY(%(ids)s::uuid[]) AND (last_seen_at IS NULL OR last_seen_at < now() - interval '6 hours')
+UPDATE events SET last_seen_at = now(),
+    ticket_checked_at = CASE WHEN id = ANY(%(ticket_ids)s::uuid[]) THEN now() ELSE ticket_checked_at END
+WHERE id = ANY(%(ids)s::uuid[])
+  AND (last_seen_at IS NULL OR last_seen_at < now() - interval '6 hours'
+       OR (id = ANY(%(ticket_ids)s::uuid[])
+           AND (ticket_checked_at IS NULL OR ticket_checked_at < now() - interval '6 hours')))
 """
 
 INSERT_SQL = """
@@ -145,14 +153,15 @@ INSERT INTO events (
     price_min, price_max, is_free, price_status,
     booking_url, category_id, venue_id, keywords,
     source, source_url, source_id,
-    status, quality_score, quality_reasons, on_sale_at, last_seen_at
+    status, quality_score, quality_reasons, on_sale_at, ticket_state, ticket_checked_at, last_seen_at
 ) VALUES (
     %(title)s, %(slug)s, %(description)s, %(short_desc)s, %(image_url)s,
     %(start_date)s, %(end_date)s, %(time_known)s,
     %(price_min)s, %(price_max)s, %(is_free)s, %(price_status)s,
     %(booking_url)s, %(category_id)s, %(venue_id)s, %(keywords)s,
     %(source)s, %(source_url)s, %(source_id)s,
-    %(status)s, %(quality_score)s, %(quality_reasons)s::jsonb, %(on_sale_at)s, now()
+    %(status)s, %(quality_score)s, %(quality_reasons)s::jsonb, %(on_sale_at)s,
+    %(ticket_state)s, CASE WHEN %(ticket_state)s <> 'unknown' THEN now() END, now()
 )
 ON CONFLICT (slug) DO NOTHING
 RETURNING id
@@ -291,6 +300,7 @@ def plan_event(cur, raw: dict, ctx: "IngestContext"):
         "quality_score": score,
         "quality_reasons": json.dumps(hard + soft),
         "on_sale_at": ev.on_sale_at,
+        "ticket_state": ev.ticket_state,
         # not a column: written to event_artists after the batch (see _write_artists)
         "artists": extract_artists(ev.title, ev.category_slug, ev.artists, ev.venue_name),
     }
@@ -339,7 +349,8 @@ def _flush(cur, pending: List[tuple], stats: dict, slugs: SlugRegistry) -> None:
     try:
         _exec_many(cur, UPDATE_SQL, updates)
         if updates:
-            cur.execute(TOUCH_SQL, {"ids": [p["id"] for p in updates]})
+            cur.execute(TOUCH_SQL, {"ids": [p["id"] for p in updates],
+                                    "ticket_ids": [p["id"] for p in updates if p["ticket_state"] != "unknown"]})
         _exec_many(cur, INSERT_SQL, inserts)
         cur.execute("RELEASE SAVEPOINT batch")
         for action, kind, p, _ in pending:

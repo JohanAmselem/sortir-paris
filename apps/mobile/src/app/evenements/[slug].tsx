@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router, useLocalSearchParams } from 'expo-router'
 import { ArrowRight, CalendarDays, CalendarPlus, Check, ChevronLeft, MapPin, Share2, Ticket, UsersRound } from 'lucide-react-native'
-import { formatCountdown, formatShortDay, formatTime, isLongRun, parisISODate, eventShareText, type CardEvent } from '@/shared'
+import { formatCountdown, formatShortDay, formatTime, isLongRun, parisISODate, eventShareText, type CardEvent, type EventDetailV1 } from '@/shared'
 import { countView, useAttendance, useCreateInvite, useEvent, useNewServer, useToggleAttend } from '@/lib/queries'
 import { useSession } from '@/lib/auth'
 import { errorMessage, RedirectSignal } from '@/lib/api'
@@ -50,6 +50,31 @@ function Fact({ icon, primary, secondary, action, onAction, onPress, label }: { 
   )
 }
 
+/** « Choisis ton jour » (FIC-002) : seulement quand la source donne toutes les séances. */
+function DayPicker({ days, picked, onPick, closed }: { days: NonNullable<EventDetailV1['days']>; picked: number; onPick: (i: number) => void; closed?: string | null }) {
+  return (
+    <View style={styles.days}>
+      <Text accessibilityRole="header" style={styles.daysTitle}>Choisis ton jour</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -GUTTER }} contentContainerStyle={{ paddingHorizontal: GUTTER, gap: 8 }}>
+        {days.map((d, i) => (
+          <Pressable
+            key={d.key}
+            accessibilityRole="button"
+            accessibilityState={{ selected: i === picked }}
+            accessibilityLabel={`${d.long}, ${d.hours}`}
+            onPress={() => onPick(i)}
+            style={[styles.day, i === picked && styles.dayOn]}
+          >
+            <Text style={[styles.dayWeek, i === picked && styles.dayTextOn]}>{d.label.split(' ')[0]}</Text>
+            <Text style={[styles.dayNum, i === picked && styles.dayTextOn]}>{d.label.split(' ').slice(1).join(' ')}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      {closed ? <Text style={[styles.factSecondary, { marginTop: 8 }]}>{closed}</Text> : null}
+    </View>
+  )
+}
+
 function Rail({ title, events }: { title: string; events: CardEvent[] }) {
   if (!events.length) return null
   return (
@@ -79,6 +104,7 @@ export default function EventScreen() {
   const invite = useCreateInvite()
   const canInvite = useNewServer()
   const [expanded, setExpanded] = useState(false)
+  const [day, setDay] = useState(0)
 
   useEffect(() => {
     if (q.error instanceof RedirectSignal) router.replace({ pathname: '/evenements/[slug]', params: { slug: q.error.to } })
@@ -104,6 +130,8 @@ export default function EventScreen() {
             priceMax: ev.priceMax,
             priceStatus: ev.priceStatus,
             isFree: ev.isFree,
+            ...(ev.priceFrom ? { priceFrom: true } : {}),
+            ...(ev.priceGroup ? { priceGroup: true } : {}),
             saveCount: ev.saveCount,
             qualityScore: 0,
             category: ev.category ? { ...ev.category, icon: null } : null,
@@ -139,10 +167,22 @@ export default function EventScreen() {
   const description = (ev.description || ev.shortDesc || '').replace(/\s+\n/g, '\n').trim()
   const long = description.length > 420
   const area = ev.venue ? ev.venue.arrondissement ?? ev.venue.city : null
-  const countdown = !longRun && !ev.past ? formatCountdown(start, now) : null
+  // Le jour choisi, sinon la prochaine séance.
+  const pickedDay = day > 0 ? ev.days?.[day] : undefined
+  const whenPrimary = pickedDay ? `${pickedDay.long.charAt(0).toUpperCase()}${pickedDay.long.slice(1)}, ${pickedDay.hours}` : ev.when.primary
+  const chosen = pickedDay?.start ?? ev.nextStart
+  const countdown = !longRun && !ev.past && !ev.nextStart && !ev.pause ? formatCountdown(start, now) : null
   const whenSecondary = [ev.when.secondary, countdown].filter(Boolean).join(' · ') || null
   const priceKnown = ev.price.tone !== 'unknown'
-  const priceShort = ev.price.tone === 'paid' ? ev.price.label.replace(/^(\d+) – (\d+ €)$/, 'dès $1 €').replace(/^Dès/, 'dès') : ev.price.tone === 'free' ? 'gratuit' : null
+  // Un serveur d'avant ne donne pas `detail` : on garde alors l'ancien calcul.
+  const priceShort =
+    ev.cta?.detail !== undefined
+      ? ev.cta.detail
+      : ev.price.tone === 'paid'
+        ? ev.price.label.replace(/^(\d+) – (\d+ €)$/, 'dès $1 €').replace(/^Dès/, 'dès')
+        : ev.price.tone === 'free'
+          ? 'gratuit'
+          : null
   const soldOut = ev.soldOut && !ev.past
   const showCta = !!ev.cta && !ev.past
   // Complet : le bouton mène ailleurs ce jour-là, la billetterie reste à côté du prix.
@@ -161,12 +201,12 @@ export default function EventScreen() {
   }
   const onCalendar = async () => {
     // Heure inconnue ou longue série : journée entière (le jour même pour une expo en cours).
-    const allDay = !ev.timeKnown || longRun
-    const day = longRun && start < now ? now : start
+    const allDay = !chosen && (!ev.timeKnown || longRun)
+    const from = chosen ? new Date(chosen) : longRun && start < now ? now : start
     const ok = await addToCalendar({
       title: ev.title,
-      start: day,
-      end: ev.endDate ? new Date(ev.endDate) : null,
+      start: from,
+      end: chosen ? new Date(from.getTime() + (ev.sessionMinutes ?? 120) * 60_000) : ev.endDate ? new Date(ev.endDate) : null,
       allDay,
       location: ev.venue ? [ev.venue.name, ev.venue.address, ev.venue.zipCode, ev.venue.city].filter(Boolean).join(', ') : null,
       url: ev.webUrl,
@@ -197,14 +237,17 @@ export default function EventScreen() {
           ) : null}
           {ev.past && !ev.cancelled ? <View style={styles.notice}><Notice text="Cette sortie est terminée." tone="warning" /></View> : null}
 
+          {ev.pause && !ev.cancelled ? <View style={styles.notice}><Notice text={ev.pause} tone="warning" /></View> : null}
+
           <View style={styles.facts}>
             <Fact
               icon={<CalendarDays size={20} color={colors.text2} />}
-              primary={ev.when.primary}
+              primary={whenPrimary}
               secondary={whenSecondary}
-              action={!ev.past ? 'Calendrier' : undefined}
+              action={!ev.past && !ev.pause ? 'Calendrier' : undefined}
               onAction={() => void onCalendar()}
             />
+            {ev.days && !ev.past ? <DayPicker days={ev.days} picked={day} onPick={setDay} closed={ev.closedDays} /> : null}
             {ev.venue ? (
               <Fact
                 icon={<MapPin size={20} color={colors.text2} />}
@@ -219,7 +262,7 @@ export default function EventScreen() {
             <Fact
               icon={<Ticket size={20} color={colors.text2} />}
               primary={soldOut ? 'Complet' : priceKnown ? ev.price.label : 'Prix sur la billetterie'}
-              secondary={soldOut ? (ev.soldOutSeen ?? 'D’après la billetterie') : priceKnown && ev.price.tone !== 'free' ? 'Selon la billetterie' : null}
+              secondary={soldOut ? (ev.soldOutSeen ?? 'D’après la billetterie') : ev.priceNote !== undefined ? ev.priceNote : priceKnown && ev.price.tone !== 'free' ? 'Selon la billetterie' : null}
               action={soldOut && ev.cta ? 'Billetterie' : undefined}
               onAction={() => void openBooking(ev.cta!.url, ev.sourceLabel)}
             />
@@ -365,6 +408,13 @@ const styles = StyleSheet.create({
   factSecondary: { ...type.small, color: colors.muted, marginTop: 1 },
   factAction: { minHeight: 44, justifyContent: 'center', paddingLeft: 8 },
   factActionText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.accent },
+  days: { paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  daysTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text, marginBottom: 8 },
+  day: { minWidth: 56, minHeight: 56, borderRadius: 18, borderWidth: 1, borderColor: colors.line2, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  dayOn: { backgroundColor: colors.text, borderColor: colors.text },
+  dayWeek: { fontFamily: fonts.medium, fontSize: 14, color: colors.text },
+  dayNum: { fontFamily: fonts.bold, fontSize: 15, color: colors.text },
+  dayTextOn: { color: colors.bg },
   attendRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 16 },
   more: { fontFamily: fonts.semibold, fontSize: 15, color: colors.accent },
   dateRow: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },

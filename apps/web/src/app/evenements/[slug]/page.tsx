@@ -13,17 +13,22 @@ import { LetterBlock } from '@/components/letter/letter-signup'
 import { FollowButton } from '@/components/follow/follow-button'
 import { followableFromTitle } from '@/lib/follows'
 import { safeGetEventArtists } from '@/lib/member/artists'
+import { Fact } from '@/components/events/fact'
+import { RunDays } from '@/components/events/run-days'
 import { BookingBar, BookingButton, IdeasButton } from '@/components/events/booking'
 import { OutboundLink } from '@/components/events/outbound-link'
 import { EventRail, SectionHeader } from '@/components/events/blocks'
-import { getEventBySlug, getRunEnd, type EventDetail } from '@/lib/events/detail'
+import { eventAction, priceFact } from '@/lib/events/action'
+import { getEventBySlug, getReopening, getRunEnd, type EventDetail } from '@/lib/events/detail'
+import { pauseView, runView, upcomingSessions } from '@/lib/events/sessions'
+import { googleCalendarUrl } from '@/lib/google-calendar'
 import { freshTicket, nextOpenDate, schemaAvailability, soldOutSeen, type TicketState } from '@/lib/events/ticket'
 import { safeGetWorkDates } from '@/lib/events/works'
 import { WORK_CATEGORIES, isGenericWorkSlug, workSlug } from '@/lib/events/works-utils'
 import { bucketNow, diversify, safeQueryEvents } from '@/lib/events/query'
 import { effectiveEnd, formatCountdown, formatFullWhen, formatLongDay, formatShortDay, isLongRun, parisISODate, parisMonthKey, urgencyBadge } from '@/lib/paris-time'
 import { formatHour, premier } from '@/lib/agenda-view'
-import { cardPrice, formatEuros, formatPrice, looksCancelled, safeUrl, sourceLabel, typo } from '@/lib/format'
+import { formatPrice, looksCancelled, safeUrl, sourceLabel, typo } from '@/lib/format'
 import { eventShareText } from '@/lib/share-text'
 import { safeJsonLd } from '@/lib/json-ld'
 import { absoluteUrl } from '@/lib/site'
@@ -52,15 +57,6 @@ function namesList(names: string[]): string {
   return `${shown.slice(0, -1).join(', ')} et ${shown[shown.length - 1]}`
 }
 
-/** Le bouton principal : la billetterie, sinon la page de la source. */
-function cta(e: EventDetail): { href: string | null; label: string } {
-  const booking = safeUrl(e.bookingUrl)
-  const source = safeUrl(e.sourceUrl)
-  if (booking) return { href: booking, label: e.priceStatus === 'free' ? 'S’inscrire' : 'Réserver' }
-  if (source) return { href: source, label: e.priceStatus === 'free' ? 'Infos pratiques' : 'Réserver' }
-  return { href: null, label: '' }
-}
-
 function description(e: EventDetail): string {
   const text = e.shortDesc || e.description || ''
   const clean = text.replace(/\s+/g, ' ').trim()
@@ -74,7 +70,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // Les erreurs remontent : une panne de base ne doit pas être mise en cache comme un « introuvable ».
   const e = await getEventBySlug(slug)
   if (!e || HIDDEN.has(e.status)) return { title: 'Événement introuvable', robots: { index: false } }
-  const past = effectiveEnd(e) < new Date()
+  const now = new Date()
+  const past = effectiveEnd(e) < now && !upcomingSessions(e, now).length
   const title = `${e.title}${e.venue ? ` · ${e.venue.name}` : ''}`
   return {
     title,
@@ -85,36 +82,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 }
 
-/**
- * Lien « Calendrier » (Google Agenda) : journée entière quand l'heure est
- * inconnue ; pour une expo, le jour même (ou son premier jour), pas trois mois.
- */
-function googleCalendarUrl(e: EventDetail, now: Date): string {
-  const fmt = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
-  const day = (d: Date) => parisISODate(d).replace(/-/g, '')
+/** Pour l'agenda du téléphone : la séance, ou la journée quand l'heure est inconnue ; pour une expo, le jour même, pas trois mois. */
+const calendarEntry = (e: EventDetail) => ({ title: e.title, url: absoluteUrl(`/evenements/${e.slug}`), location: [e.venue?.name, e.venue?.address, e.venue?.zipCode].filter(Boolean).join(', ') })
+function calendarUrl(e: EventDetail, now: Date): string {
   const start = new Date(e.startDate)
-  let dates: string
-  if (isLongRun(e) || !e.timeKnown) {
-    const first = isLongRun(e) && start < now ? now : start
-    const next = new Date(first.getTime() + 24 * 3600_000)
-    dates = `${day(first)}/${day(next)}`
-  } else {
-    dates = `${fmt(start)}/${fmt(effectiveEnd(e))}`
-  }
-  const params = new URLSearchParams({
-    action: 'TEMPLATE',
-    text: e.title,
-    dates,
-    details: absoluteUrl(`/evenements/${e.slug}`),
-    location: [e.venue?.name, e.venue?.address, e.venue?.zipCode].filter(Boolean).join(', '),
-    ctz: 'Europe/Paris',
-  })
-  return `https://calendar.google.com/calendar/render?${params}`
+  if (isLongRun(e)) return googleCalendarUrl(calendarEntry(e), start < now ? now : start, null)
+  return googleCalendarUrl(calendarEntry(e), start, e.timeKnown ? effectiveEnd(e) : null)
 }
 
 function eventJsonLd(e: EventDetail, past: boolean, ticket: TicketState) {
   const price = formatPrice(e)
-  const href = cta(e).href
+  const href = eventAction(e)?.href
   return {
     '@context': 'https://schema.org',
     '@type': 'Event',
@@ -158,15 +136,6 @@ function eventJsonLd(e: EventDetail, past: boolean, ticket: TicketState) {
   }
 }
 
-/** « 38,50 € à 66 € », « 25 € », « Gratuit », « Prix sur la billetterie ». */
-function priceFact(e: EventDetail): { primary: string; secondary: string | null; tone: 'free' | 'paid' | 'unknown' } {
-  const p = cardPrice(e)
-  if (p.tone !== 'paid') return { primary: p.label, secondary: null, tone: p.tone }
-  const min = Math.min(e.priceMin || e.priceMax, e.priceMax || e.priceMin)
-  const max = Math.max(e.priceMin, e.priceMax)
-  return { primary: min < max ? `${formatEuros(min)} à ${formatEuros(max)}` : formatEuros(max), secondary: null, tone: 'paid' }
-}
-
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** « 28 bd des Capucines · 9e » (sans répéter la ville déjà dans l'adresse). */
@@ -190,17 +159,22 @@ export default async function EventPage({ params }: Props) {
   if (event.canonicalSlug && event.canonicalSlug !== event.slug) permanentRedirect(`/evenements/${event.canonicalSlug}`)
 
   const now = bucketNow()
-  const past = effectiveEnd(event) < now
+  // La séance du jour est finie, mais la sortie revient : « terminée » reste pour ce qui ne revient pas (FIC-007).
+  const over = effectiveEnd(event) < now
+  const run = runView(event, now)
+  const reopening = over && !run?.next && event.venue && event.category?.slug === 'expos' ? await getReopening(event.venue.id, event.title, now.toISOString()).catch(() => null) : null
+  const pause = over && (run?.next || reopening) ? pauseView(event, now, run?.next ? new Date(run.next) : reopening?.start ? new Date(reopening.start) : null) : null
+  const past = over && !pause
   // Certaines sources gardent une sortie annulée « active » et ne le disent que dans le texte.
   const cancelled = event.status === 'cancelled' || looksCancelled(event.title, event.shortDesc)
   // Plus revue par aucune source depuis 14 jours : la fiche reste, l'agenda ne la montre plus.
-  const unseen = !past && !cancelled && event.status === 'expired'
+  const unseen = !past && !pause && !cancelled && event.status === 'expired'
   const live = !past && !cancelled
   const ticket = freshTicket(event.ticket, event.lastSeenAt, now)
   const soldOut = live && ticket === 'sold_out'
   const when = formatFullWhen(event, now)
-  const action = cta(event)
-  const badge = past ? null : urgencyBadge(event, now)
+  const action = eventAction(event)
+  const badge = past || pause ? null : urgencyBadge(event, now)
   const followable = followableFromTitle(event.title)
   const start = new Date(event.startDate)
   const longRun = isLongRun(event)
@@ -244,11 +218,13 @@ export default async function EventPage({ params }: Props) {
   // Expo publiée jour par jour : on montre la période (« Jusqu’au 25 janv. »).
   const runEndDate = runEnd ? new Date(runEnd) : null
   const runShown = runEndDate && runEndDate.getTime() - start.getTime() > 36 * 3600_000
-  const countdown = live && !longRun ? formatCountdown(start, now) : null
-  const whenFact = runShown
+  const countdown = live && !longRun && !pause ? formatCountdown(start, now) : null
+  const whenFact = pause?.when
+    ? pause.when
+    : runShown
     ? { primary: `Jusqu’au ${formatShortDay(runEndDate!, now)}`, secondary: when.secondary }
     : longRun
-      ? { primary: when.primary, secondary: when.secondary }
+      ? { primary: when.primary, secondary: run?.secondary ?? when.secondary }
       : {
           primary: when.primary,
           secondary: [event.timeKnown ? formatHour(start) : 'Horaire à venir', countdown].filter(Boolean).join(' · '),
@@ -257,9 +233,6 @@ export default async function EventPage({ params }: Props) {
   const nextDate = soldOut ? nextOpenDate(otherDates, event.startDate) : undefined
   const thatNight = parisISODate(start) === parisISODate(now)
   const ideas = thatNight ? { href: '/trois-choix', label: 'Trois autres idées ce soir' } : { href: `/agenda?when=${parisISODate(start < now ? now : start)}`, label: 'D’autres idées ce jour-là' }
-  const priceFrom = cardPrice(event)
-  const bookingDetail = priceFrom.tone === 'paid' ? priceFrom.label : priceFrom.tone === 'free' ? 'gratuit' : null
-
   const crumbs = [
     { name: 'Accueil', href: '/' },
     ...(event.category ? [{ name: event.category.name, href: `/categories/${event.category.slug}` }] : []),
@@ -314,6 +287,12 @@ export default async function EventPage({ params }: Props) {
               </div>
             )}
 
+            {pause && !cancelled && (
+              <p className="t-body mb-4 rounded-xl border border-neon/40 bg-neon-soft px-4 py-3 text-ink" role="status">
+                <strong className="font-bold">{pause.lead}</strong>{pause.rest ? ` ${pause.rest}` : ''}
+              </p>
+            )}
+
             {unseen && (
               <p className="t-body mb-4 rounded-xl border border-border-strong bg-surface px-4 py-3 text-ink" role="status">
                 On n’a pas pu revérifier cette sortie récemment. Regarde la date auprès de l’organisateur avant de réserver.
@@ -334,13 +313,17 @@ export default async function EventPage({ params }: Props) {
             <h1 className={(event.title.length > 48 ? 't-title1' : 't-display') + ' mt-1 break-words ' + (cancelled ? 'text-text-secondary line-through decoration-2' : 'text-ink')}>{typo(event.title)}</h1>
 
             <div className="mt-5 border-t border-border">
+              {live && !pause && run?.next ? (
+                <RunDays run={run} minutes={event.sessionMinutes ?? 120} calendar={calendarEntry(event)} />
+              ) : (
               <Fact icon={<CalendarDays className="h-5 w-5" aria-hidden />} term="Quand" primary={premier(cap(whenFact.primary))} secondary={whenFact.secondary}>
-                {live && (
-                  <a href={googleCalendarUrl(event, now)} target="_blank" rel="noopener noreferrer" className="t-small inline-flex min-h-11 items-center font-semibold text-accent hover:underline">
+                {live && !pause && (
+                  <a href={calendarUrl(event, now)} target="_blank" rel="noopener noreferrer" className="t-small inline-flex min-h-11 items-center font-semibold text-accent hover:underline">
                     Calendrier
                   </a>
                 )}
               </Fact>
+              )}
               {event.venue && (
                 <Fact
                   icon={<MapPin className="h-5 w-5" aria-hidden />}
@@ -370,7 +353,7 @@ export default async function EventPage({ params }: Props) {
                 primary={soldOut ? 'Complet' : <span className={price.tone === 'free' ? 'text-free' : price.tone === 'unknown' ? 'text-text-secondary' : undefined}>{price.primary}</span>}
                 secondary={soldOut ? soldOutSeen(event.ticket, event.venue?.name, now) : price.secondary}
               >
-                {soldOut && action.href && (
+                {soldOut && action && (
                   <OutboundLink href={action.href} eventId={event.id} source={event.source} kind="source" className="t-small inline-flex min-h-11 items-center font-semibold text-accent hover:underline">
                     Billetterie
                   </OutboundLink>
@@ -395,8 +378,8 @@ export default async function EventPage({ params }: Props) {
               <div className="mt-5 hidden items-center gap-3 md:flex">
                 {soldOut ? (
                   <IdeasButton {...ideas} className="flex-1" />
-                ) : action.href ? (
-                  <BookingButton href={action.href} label={action.label} detail={bookingDetail} eventId={event.id} source={event.source} className="flex-1" />
+                ) : action ? (
+                  <BookingButton href={action.href} label={action.label} detail={action.detail} eventId={event.id} source={event.source} className="flex-1" />
                 ) : (
                   <p className="t-small flex-1 text-text-muted">Pas de lien de réservation pour cette sortie.</p>
                 )}
@@ -507,33 +490,7 @@ export default async function EventPage({ params }: Props) {
         <LetterBlock source="fiche" className="mx-4 mt-10" />
       </article>
 
-      {live && <BookingBar eventId={event.id} ideas={soldOut ? ideas : null} href={action.href} label={action.label} detail={bookingDetail} source={event.source} />}
+      {live && <BookingBar eventId={event.id} ideas={soldOut ? ideas : null} href={action?.href ?? null} label={action?.label ?? ''} detail={action?.detail ?? null} source={event.source} />}
     </>
-  )
-}
-
-function Fact({
-  icon,
-  term,
-  primary,
-  secondary,
-  children,
-}: {
-  icon: React.ReactNode
-  term: string
-  primary: React.ReactNode
-  secondary?: string | null
-  children?: React.ReactNode
-}) {
-  return (
-    <div className="grid grid-cols-[24px_1fr_auto] items-center gap-3 border-b border-border py-3">
-      <span className="text-text-muted">{icon}</span>
-      <p className="min-w-0">
-        <span className="sr-only">{term} : </span>
-        <span className="t-body block font-bold text-ink">{primary}</span>
-        {secondary && <span className="t-small block text-text-muted">{secondary}</span>}
-      </p>
-      <div className="shrink-0">{children}</div>
-    </div>
   )
 }

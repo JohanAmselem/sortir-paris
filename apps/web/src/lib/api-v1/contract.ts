@@ -114,7 +114,19 @@ export interface EventDetailV1 {
   /** Le lien de billetterie ne répond plus : « séance à vérifier ». */
   linkDead?: boolean
   /** Bouton principal : billetterie ou infos, null si aucun lien sûr. */
-  cta: { url: string; label: string } | null
+  cta: { url: string; label: string; detail?: string | null } | null
+  /** « Choisis ton jour » : seulement quand toutes les séances sont connues (sql/0018). */
+  days?: Array<{ key: string; label: string; long: string; hours: string; start: string }>
+  closedDays?: string | null
+  /** Prochaine séance et sa durée, pour le calendrier du téléphone. */
+  nextStart?: string
+  sessionMinutes?: number
+  /** « Fermé pour ce soir. Rouvre mardi 29 décembre à 10 h. » */
+  pause?: string | null
+  /** « Sans réservation, dans la limite des places », « Consommation obligatoire »… */
+  priceNote?: string | null
+  priceFrom?: boolean
+  priceGroup?: boolean
   /** Source lisible (« Ticketmaster », « Paris.fr »…). */
   sourceLabel: string
   /** Page web de la fiche (partage, liens universels). */

@@ -5,6 +5,8 @@ import { events, venues, categories, withStatementTimeout } from '@sortir/db'
 import { and, eq, sql } from 'drizzle-orm'
 import { STATEMENT_TIMEOUT_MS, withTimeout } from './query'
 import { plainText } from '@/lib/plain-text'
+import type { PriceCondition } from '@/lib/format'
+import type { DaysKnown } from './sessions'
 import { LINK_DEAD_AFTER, type TicketInfo } from './ticket'
 
 export interface EventDetail {
@@ -21,6 +23,14 @@ export interface EventDetail {
   priceMax: number
   priceStatus: 'free' | 'paid' | 'unknown'
   isFree: boolean
+  priceFrom: boolean
+  priceGroup: boolean
+  priceCondition: PriceCondition | null
+  /** « Entrée libre » ou inscription : seulement quand la source l'écrit. */
+  entryMode: 'open' | 'registration' | null
+  daysKnown: DaysKnown
+  sessions: string[]
+  sessionMinutes: number | null
   bookingUrl: string | null
   source: string
   sourceUrl: string | null
@@ -85,6 +95,13 @@ async function load(slug: string): Promise<EventDetail | null> {
     priceMax: e.priceMax,
     priceStatus: e.priceStatus,
     isFree: e.isFree,
+    priceFrom: e.priceFrom,
+    priceGroup: e.priceGroup,
+    priceCondition: e.priceCondition,
+    entryMode: e.entryMode,
+    daysKnown: e.daysKnown,
+    sessions: (e.sessions ?? []).map((d) => new Date(d).toISOString()),
+    sessionMinutes: e.sessionMinutes,
     bookingUrl: e.bookingUrl,
     source: e.source,
     sourceUrl: e.sourceUrl,
@@ -114,7 +131,7 @@ async function load(slug: string): Promise<EventDetail | null> {
   }
 }
 
-const cached = unstable_cache(load, ['event-detail-v3'], { revalidate: 1800, tags: ['events'] })
+const cached = unstable_cache(load, ['event-detail-v4'], { revalidate: 1800, tags: ['events'] })
 
 /**
  * Exhibitions published as one row per opening day (9h–19h): the end of the run
@@ -139,6 +156,26 @@ export const getRunEnd = unstable_cache(
   },
   ['event-run-end-v1'],
   { revalidate: 3600, tags: ['events'] }
+)
+
+/**
+ * Un lieu publié jour par jour (une fiche par jour d'ouverture) : la prochaine ouverture, quand une
+ * autre fiche du même titre et du même lieu la donne. `start` est null si son heure n'est pas sûre.
+ */
+export const getReopening = unstable_cache(
+  async (venueId: string, title: string, after: string): Promise<{ start: string | null } | null> => {
+    const [row] = await withStatementTimeout(STATEMENT_TIMEOUT_MS, (tx) =>
+      tx
+        .select({ start: events.startDate, timeKnown: events.timeKnown })
+        .from(events)
+        .where(and(eq(events.venueId, venueId), eq(events.status, 'active'), sql`lower(${events.title}) = ${title.toLowerCase()}`, sql`${events.startDate} > ${after}::timestamptz`))
+        .orderBy(events.startDate)
+        .limit(1)
+    )
+    return row ? { start: row.timeKnown ? iso(row.start) : null } : null
+  },
+  ['event-reopening-v1'],
+  { revalidate: 900, tags: ['events'] }
 )
 
 /** Deduplicated within a request (metadata + page) and cached 10 min across requests. */

@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { getEventBySlug, getRunEnd, type EventDetail } from '@/lib/events/detail'
+import { getEventBySlug, getReopening, getRunEnd, type EventDetail } from '@/lib/events/detail'
 import { freshTicket, soldOutSeen } from '@/lib/events/ticket'
 import { safeGetWorkDates } from '@/lib/events/works'
 import { WORK_CATEGORIES, isGenericWorkSlug, workSlug } from '@/lib/events/works-utils'
 import { bucketNow, diversify, safeQueryEvents } from '@/lib/events/query'
 import { effectiveEnd, formatFullWhen, formatShortDay, formatTime, isLongRun, urgencyBadge } from '@/lib/paris-time'
-import { formatPrice, looksCancelled, safeUrl, sourceLabel } from '@/lib/format'
+import { eventAction, priceFact } from '@/lib/events/action'
+import { pauseView, runView } from '@/lib/events/sessions'
+import { formatPrice, looksCancelled, sourceLabel } from '@/lib/format'
 import { followableFromTitle } from '@/lib/follows'
 import { safeGetEventArtists } from '@/lib/member/artists'
 import { absoluteUrl } from '@/lib/site'
@@ -22,14 +24,6 @@ export const dynamic = 'force-dynamic'
 const HIDDEN = new Set(['rejected', 'draft'])
 const MUSIC_CATEGORIES = ['concerts', 'festivals', 'soirees']
 const EMPTY = { events: [], total: 0, hasMore: false }
-
-function cta(e: EventDetail): { url: string; label: string } | null {
-  const booking = safeUrl(e.bookingUrl)
-  const source = safeUrl(e.sourceUrl)
-  if (booking) return { url: booking, label: e.priceStatus === 'free' ? 'Infos & inscription' : 'Réserver' }
-  if (source) return { url: source, label: 'Infos pratiques' }
-  return null
-}
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
@@ -49,7 +43,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
   }
 
   const now = bucketNow()
-  const past = effectiveEnd(event) < now
+  // Mêmes règles que la page : une séance finie n'est pas une sortie terminée (FIC-007).
+  const over = effectiveEnd(event) < now
+  const run = runView(event, now)
+  const reopening = over && !run?.next && event.venue && event.category?.slug === 'expos' ? await getReopening(event.venue.id, event.title, now.toISOString()).catch(() => null) : null
+  const pause = over && (run?.next || reopening) ? pauseView(event, now, run?.next ? new Date(run.next) : reopening?.start ? new Date(reopening.start) : null) : null
+  const past = over && !pause
+  const action = eventAction(event)
+  const price = priceFact(event)
   const cancelled = event.status === 'cancelled' || looksCancelled(event.title, event.shortDesc)
   const soldOut = !past && !cancelled && freshTicket(event.ticket, event.lastSeenAt, now) === 'sold_out'
   const isMusic = !!event.category && MUSIC_CATEGORIES.includes(event.category.slug)
@@ -127,15 +128,22 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       attendanceCount: event.attendanceCount,
       category: event.category ? { slug: event.category.slug, name: event.category.name } : null,
       venue: event.venue,
-      when: whenShown,
-      price: formatPrice(event),
-      badge: past ? null : urgencyBadge(event, now),
+      when: pause?.when ?? (run ? { primary: run.primary || whenShown.primary, secondary: run.secondary } : whenShown),
+      // Jours connus : l'appli propose de choisir, comme le site (FIC-002).
+      ...(run && !pause && run.days.length > 1 ? { days: run.days.map((d) => ({ key: d.key, label: `${d.weekday} ${d.day}${d.month ? ` ${d.month}` : ''}`, long: d.long, hours: d.hours, start: d.starts[0] })), closedDays: run.closed } : {}),
+      ...(run?.next ? { nextStart: run.next, sessionMinutes: event.sessionMinutes ?? 120 } : {}),
+      pause: pause ? [pause.lead, pause.rest].filter(Boolean).join(' ') : null,
+      price: { ...formatPrice(event), ...(price.tone === 'free' || event.priceGroup || event.priceFrom ? { label: price.primary } : {}) },
+      priceNote: price.secondary,
+      priceFrom: event.priceFrom,
+      priceGroup: event.priceGroup,
+      badge: past || pause ? null : urgencyBadge(event, now),
       past,
       cancelled,
       soldOut,
       soldOutSeen: soldOut ? soldOutSeen(event.ticket, event.venue?.name, now) : null,
       linkDead: !past && event.linkDead,
-      cta: cta(event),
+      cta: action ? { url: action.href, label: action.label, detail: action.detail } : null,
       sourceLabel: sourceLabel(event.source),
       webUrl: absoluteUrl(`/evenements/${event.slug}`),
     },

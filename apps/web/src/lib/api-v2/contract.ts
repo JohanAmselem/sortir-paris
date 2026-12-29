@@ -7,6 +7,7 @@
  * Les routes `/api/v1/*` restent inchangées : l'appli 1.0 des stores les appelle.
  */
 import type { CardEvent } from '../events/types'
+import type { BackId, BudgetId, LeaveId } from '../evening/evening'
 import type { Tastes } from '../tastes'
 
 export type HomeWhen = 'tonight' | 'tomorrow' | 'weekend'
@@ -207,16 +208,26 @@ export interface EveningChoice {
   endsAt: string | null
   /** La source donne l'heure de fin. */
   endKnown: boolean
-  /** Des faits, le plus parlant d'abord. */
-  reasons: string[]
 }
 
-/** GET /api/v2/evening?from=<station>&budget=gratuit|20|40|tous&back=2230|2330|0030|libre[&when=tomorrow] */
+/** Un seul critère changé, et le nombre de sorties qu'on verra alors (`null` : pas compté). */
+export interface EveningUnlock {
+  label: string
+  count: number | null
+  budget: BudgetId
+  back: BackId
+  leave: LeaveId
+  when: 'tonight' | 'tomorrow'
+}
+
+/** GET /api/v2/evening?from=<station>&budget=gratuit|20|25|40|tous&back=2100|2230|2330|0030|libre[&leave=1900][&when=tomorrow] */
 export interface EveningResponse {
   when: 'tonight' | 'tomorrow'
   from: { slug: string; name: string }
   /** Classées ; l'écran en montre trois, de genres différents. Trajets estimés. */
   choices: EveningChoice[]
+  /** Moins de trois sorties : ce qui en donnerait davantage. */
+  unlock: EveningUnlock[]
 }
 
 /** Réponses d'un invité, par sortie (id). */

@@ -1,5 +1,6 @@
 /**
- * One short, factual reason per pick ("Gratuit", "Moins de 15 €", "Dernier jour"…).
+ * One short, factual reason per pick ("Dernier jour", "Près de toi"…).
+ * Jamais le prix : il est déjà écrit sur la carte (TRO-004).
  * Facts only, read from the event: never a claim we cannot check ("il reste des places").
  * Pure: shared with the mobile app.
  */
@@ -21,12 +22,6 @@ export function pickReason(e: CardEvent, now: Date = new Date()): string | null 
     const left = new Date(e.endDate).getTime() - now.getTime()
     if (left >= 0 && left <= DAY) return 'Dernier jour'
     if (left > 0 && left <= 4 * DAY) return 'Derniers jours'
-  }
-  if (e.priceStatus === 'free') return 'Gratuit'
-  const max = Math.max(e.priceMin, e.priceMax)
-  if (e.priceStatus === 'paid' && max >= 300) {
-    if (max < 1500) return 'Moins de 15 €'
-    if (max < 2500) return 'Moins de 25 €'
   }
   if (e.isNew) return 'Nouveau'
   if (e.venue?.signature) return 'Lieu phare'

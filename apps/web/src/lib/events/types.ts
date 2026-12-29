@@ -23,6 +23,8 @@ export interface CardEvent {
   /** Prix pour le groupe entier, pas par personne. */
   priceGroup?: boolean
   priceCondition?: PriceCondition
+  /** La date affichée est une vraie séance donnée par la source, pas le début d'une période (sql/0018). */
+  session?: { minutes: number | null }
   saveCount: number
   qualityScore: number
   category: { slug: string; name: string; icon: string | null } | null
@@ -104,6 +106,8 @@ export interface EventQuery {
   notStarted?: boolean
   /** What we may recommend: not sold out, booking link not dead. Lists keep showing everything. */
   bookable?: boolean
+  /** Une sortie qui se rejoue seulement si sa séance est confirmée par la source (Trois choix). */
+  sureSession?: boolean
   /** Only long runs (exhibitions, seasons) — the agenda shows them apart. */
   runsOnly?: boolean
   /** Only what starts in the window (or from now): the agenda's day list, runs included. */

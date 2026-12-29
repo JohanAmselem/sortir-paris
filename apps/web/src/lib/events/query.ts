@@ -228,6 +228,8 @@ const cardColumns = {
   priceFrom: events.priceFrom,
   priceGroup: events.priceGroup,
   priceCondition: events.priceCondition,
+  daysKnown: events.daysKnown,
+  sessionMinutes: events.sessionMinutes,
   ticketShown: events.ticketShown,
   ticketShownAt: events.ticketShownAt,
   saveCount: events.saveCount,
@@ -244,7 +246,7 @@ const cardColumns = {
   venueLng: venues.lng,
 }
 
-type PriceTerms = 'priceFrom' | 'priceGroup' | 'priceCondition'
+type PriceTerms = 'priceFrom' | 'priceGroup' | 'priceCondition' | 'daysKnown' | 'sessionMinutes'
 type CardRow = {
   [K in Exclude<keyof typeof cardColumns, PriceTerms>]: unknown
 } & { [K in PriceTerms]?: unknown } & { distanceKm?: unknown; filmN?: unknown; filmM?: unknown; filmTimes?: unknown; filmImage?: unknown; isNew?: unknown }
@@ -267,6 +269,7 @@ export function toCard(r: CardRow): CardEvent {
     ...(r.priceFrom === true ? { priceFrom: true } : {}),
     ...(r.priceGroup === true ? { priceGroup: true } : {}),
     ...(r.priceCondition ? { priceCondition: r.priceCondition as CardEvent['priceCondition'] } : {}),
+    ...(r.daysKnown === 'all' || r.daysKnown === 'next' ? { session: { minutes: r.sessionMinutes == null ? null : Number(r.sessionMinutes) } } : {}),
     saveCount: Number(r.saveCount ?? 0),
     qualityScore: Number(r.qualityScore ?? 0),
     category: r.categorySlug
@@ -362,6 +365,7 @@ export function buildConditions(
     conds.push(sql`${events.endDate} <= ${ts(new Date(now.getTime() + query.runsEndingWithinDays * 86400_000))}`)
   }
   if (query.oneOffOnly) conds.push(sql`not ${isLongRunSql}`)
+  if (query.sureSession) conds.push(sql`(not ${isLongRunSql} or ${events.daysKnown} <> 'unknown')`)
   if (query.runsOnly) conds.push(isLongRunSql)
   if (query.notStarted) conds.push(sql`${start} > ${ts(now)}`)
   if (query.bookable) {
@@ -581,7 +585,7 @@ export function withTimeout<T>(promise: Promise<T>, ms = 8000, label = 'query'):
 // Keyed by the query only: entries are refreshed in the background every 5 min and
 // the previous result keeps being served while (or if) the refresh fails.
 // 15 min: the catalogue changes twice a day (scrapes); each refresh is a database query.
-const cachedQuery = unstable_cache(runQuery, ['events-query-v10'], { revalidate: 900, tags: ['events'] })
+const cachedQuery = unstable_cache(runQuery, ['events-query-v11'], { revalidate: 900, tags: ['events'] })
 
 /** Cached, time-bucketed event query. Geolocated queries are rounded to ~100 m for cache hits. */
 export function queryEvents(query: EventQuery): Promise<EventPage> {

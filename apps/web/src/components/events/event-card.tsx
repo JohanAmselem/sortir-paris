@@ -30,6 +30,8 @@ interface EventCardProps {
   hideVenue?: boolean
   /** Carte : pavé de date sur la photo (Les grosses dates). */
   dateBox?: boolean
+  /** Carte : prix déjà écrit, à la place de l'habituel (« 15 € par personne · 30 € à 2 »). */
+  priceText?: string | null
 }
 
 /** « 11e » à Paris, le nom de la ville ailleurs (Montreuil, Saint-Denis…). */
@@ -106,7 +108,7 @@ function PriceLine({ event, className }: { event: CardEvent; className?: string 
   )
 }
 
-export function EventCard({ event, variant = 'row', className, priority, now = new Date(), showSave = true, timeOnly = false, dateBox = false, hideVenue = false }: EventCardProps) {
+export function EventCard({ event, variant = 'row', className, priority, now = new Date(), showSave = true, timeOnly = false, dateBox = false, hideVenue = false, priceText }: EventCardProps) {
   const title = typo(event.title)
   const href = eventHref(event)
   const when = whenLabel(event, now, timeOnly)
@@ -185,7 +187,7 @@ export function EventCard({ event, variant = 'row', className, priority, now = n
             </Link>
           </h3>
           {where && <p className="t-small mt-0.5 truncate text-text-muted">{where}</p>}
-          <PriceLine event={event} className="mt-0.5 block" />
+          {priceText && !event.soldOut ? <span className="t-small mt-0.5 block font-semibold text-ink">{priceText}</span> : <PriceLine event={event} className="mt-0.5 block" />}
         </div>
       </article>
     )

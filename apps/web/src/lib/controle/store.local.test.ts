@@ -12,7 +12,7 @@ describe.skipIf(!local)('contrôle du catalogue, base locale', () => {
   let orm: typeof import('drizzle-orm')
   const made = { events: [] as string[], venues: [] as string[] }
   const event = async (slug: string, more: object = {}) => {
-    const [r] = await m.db.insert(m.events).values({ title: `Essai ${slug}`, slug: `essai-controle-${slug}`, startDate: new Date('2027-02-01T19:00:00Z'), priceMin: 2000, priceMax: 2000, priceStatus: 'paid', source: 'test_controle', sourceId: slug, ...more }).returning()
+    const [r] = await m.db.insert(m.events).values({ title: `Essai ${slug}`, slug: `essai-controle-${slug}`, startDate: new Date('2027-02-01T19:00:00Z'), priceMin: 2000, priceMax: 2000, priceStatus: 'paid', source: 'test_controle_site', sourceId: slug, ...more }).returning()
     made.events.push(r.id)
     return r.id
   }

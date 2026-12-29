@@ -76,7 +76,7 @@ function whenLabel(event: CardEvent, now: Date, timeOnly: boolean): string {
     return s.replace(/^(Plus que \d+ jours) · .*/, '$1').replace(/^En cours · j/, 'J')
   }
   if (timeOnly && start > now) return event.timeKnown ? formatHour(start) : 'Horaire à venir'
-  return spacedHours(premier(formatWhen(event, now)))
+  return spacedHours(premier(formatWhen(event, now)).replace(/^Jusqu'/, 'Jusqu’'))
 }
 
 const MONTHS_SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']

@@ -129,6 +129,10 @@ export interface EventDetailV1 {
   priceGroup?: boolean
   /** Source lisible (« Ticketmaster », « Paris.fr »…). */
   sourceLabel: string
+  /** « Vu le 28 décembre sur Ticketmaster. » ; null : date inconnue. */
+  sourceSeen?: string | null
+  /** Fiche passée d'un artiste qui revient (FIC-009). */
+  comeback?: { lead: string; rest: string; slug: string } | null
   /** Page web de la fiche (partage, liens universels). */
   webUrl: string
 }

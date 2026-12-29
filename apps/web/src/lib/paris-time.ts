@@ -74,7 +74,7 @@ export function parisNightDay(date: Date): { year: number; month: number; day: n
   return { year: p.year, month: p.month, day: p.day, weekday: p.weekday }
 }
 
-export type WindowKey = 'now' | 'next3h' | 'tonight' | 'today' | 'tomorrow' | 'weekend' | 'week' | 'month'
+export type WindowKey = 'now' | 'next3h' | 'tonight' | 'night' | 'evening' | 'today' | 'tomorrow' | 'weekend' | 'week' | 'month'
 
 export interface TimeWindow {
   /** 'date' = one Paris day, 'calendar-month' = YYYY-MM, 'range' = from..to (inclusive days). */
@@ -140,6 +140,14 @@ function rawWindow(key: WindowKey, now: Date): TimeWindow {
         includeOngoing: false,
         label: 'Ce soir',
       }
+    case 'night':
+      // Après minuit (SOR-002) : ce qui est encore ouvert, jusqu'au petit matin. Rien de la soirée suivante.
+      return { key, start: now, end: dayAt(today, 1, 6), includeOngoing: false, label: 'Cette nuit' }
+    case 'evening': {
+      // Le soir du jour qu'on lit au calendrier : à 0 h 30 mardi, c'est mardi soir.
+      const p = parisParts(now)
+      return { key, start: max(now, dayAt(p, 0, EVENING_START_HOUR)), end: dayAt(p, 1, NIGHT_END_HOUR), includeOngoing: false, label: 'Ce soir' }
+    }
     case 'today':
       return {
         key,
@@ -292,7 +300,10 @@ export function formatCountdown(start: Date, now: Date = new Date()): string | n
   return `dans ${Math.round(diff / 30.4)} mois`
 }
 
-export const WINDOW_KEYS: WindowKey[] = ['now', 'next3h', 'tonight', 'today', 'tomorrow', 'weekend', 'week', 'month']
+/** De minuit à 4 h, « ce soir » ne dit plus rien : on parle de cette nuit. */
+export const isDeepNight = (now: Date = new Date()): boolean => parisParts(now).hour < NIGHT_END_HOUR
+
+export const WINDOW_KEYS: WindowKey[] = ['now', 'next3h', 'tonight', 'night', 'evening', 'today', 'tomorrow', 'weekend', 'week', 'month']
 
 /** Accepts the legacy URL values too (`date=today|weekend|week`). */
 export function resolveWindow(value: string | null | undefined, now: Date = new Date()): TimeWindow | null {
@@ -424,6 +435,7 @@ export function formatWhen(e: EventTiming, now: Date = new Date()): string {
   const time = timeKnown ? ` · ${formatTime(start)}` : ''
   if (start <= now && effectiveEnd(e) >= now) {
     if (!timeKnown) return "Aujourd'hui"
+    if (end && isDeepNight(now) && end.getTime() - now.getTime() < 9 * 3600_000) return `Jusqu'à ${formatTime(end)}`
     // Opening hours (an exhibition open 9h–19h today), not a show that started.
     if (end && end.getTime() - start.getTime() >= 4 * 3600_000) return `Aujourd'hui · jusqu'à ${formatTime(end)}`
     return `En ce moment · depuis ${formatTime(start)}`

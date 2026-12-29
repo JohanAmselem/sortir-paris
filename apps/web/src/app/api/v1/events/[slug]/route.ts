@@ -1,15 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { getEventBySlug, getReopening, getRunEnd, type EventDetail } from '@/lib/events/detail'
-import { freshTicket, soldOutSeen } from '@/lib/events/ticket'
+import { freshTicket, soldOutSeen, sourceSeen } from '@/lib/events/ticket'
 import { safeGetWorkDates } from '@/lib/events/works'
 import { WORK_CATEGORIES, isGenericWorkSlug, workSlug } from '@/lib/events/works-utils'
 import { bucketNow, diversify, safeQueryEvents } from '@/lib/events/query'
 import { effectiveEnd, formatFullWhen, formatShortDay, formatTime, isLongRun, urgencyBadge } from '@/lib/paris-time'
 import { eventAction, priceFact } from '@/lib/events/action'
 import { pauseView, runView } from '@/lib/events/sessions'
-import { formatPrice, looksCancelled, sourceLabel } from '@/lib/format'
+import { formatPrice, looksCancelled, sourceLabel, sourceNamed } from '@/lib/format'
 import { followableFromTitle } from '@/lib/follows'
-import { safeGetEventArtists } from '@/lib/member/artists'
+import { safeGetComeback, safeGetEventArtists } from '@/lib/member/artists'
 import { absoluteUrl } from '@/lib/site'
 import type { EventQuery } from '@/lib/events/types'
 import type { EventResponse } from '@/lib/api-v1/contract'
@@ -90,6 +90,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
   const sameVenueIds = new Set(sameVenue.events.map((e) => e.id))
   const similarPool = similar === nearby ? nearby.events : [...nearby.events, ...similar.events]
 
+  const comeback = past && !cancelled ? await safeGetComeback(event, eventArtists, now) : null
   const followable = followableFromTitle(event.title)
   const artists = isMusic
     ? eventArtists.length
@@ -145,6 +146,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       linkDead: !past && event.linkDead,
       cta: action ? { url: action.href, label: action.label, detail: action.detail } : null,
       sourceLabel: sourceLabel(event.source),
+      sourceSeen: sourceSeen(event.lastSeenAt, now) && `${sourceSeen(event.lastSeenAt, now)} ${sourceNamed(event.source)}.`,
+      comeback,
       webUrl: absoluteUrl(`/evenements/${event.slug}`),
     },
     artists,

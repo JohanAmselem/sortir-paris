@@ -13,7 +13,7 @@ import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Bell, ChevronRight, Sparkles, UserRound } from 'lucide-react-native'
 import type { CardEvent, EnvieTile, HomeWhen } from '@/shared'
-import { formatShortDay, formatTime, hasTastes, hdImageUrl } from '@/shared'
+import { formatShortDay, formatTime, hasTastes, hdImageUrl, isDeepNight } from '@/shared'
 import { useDeadlines, useForYou, useHomeV2, useLetter, useSoon } from '@/lib/queries'
 import { useAuth } from '@/lib/auth'
 import { markTastesAsked, useLocalState } from '@/lib/local-store'
@@ -29,6 +29,15 @@ const WHENS: Array<{ key: HomeWhen; label: string; title: string }> = [
   { key: 'tonight', label: 'Ce soir', title: 'Ce soir\nà Paris' },
   { key: 'weekend', label: 'Week-end', title: 'Ce week-end\nà Paris' },
 ]
+
+/** De minuit à 4 h : cette nuit d'abord, puis le soir qui vient, avec son jour (SOR-002). */
+function nightWhens(now: Date): typeof WHENS {
+  const day = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long' }).format(now)
+  return [
+    { key: 'night', label: 'Cette nuit', title: 'Cette nuit\nà Paris' },
+    { key: 'evening', label: `Ce soir, ${day}`, title: 'Ce soir\nà Paris' },
+  ]
+}
 
 const DATE_FMT = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long' })
 
@@ -125,13 +134,19 @@ function ReasonCard({ event }: { event: CardEvent }) {
 }
 
 export default function Sortir() {
-  const [when, setWhen] = useState<HomeWhen>('tonight')
+  const [picked, setWhen] = useState<HomeWhen | null>(null)
+  const [deepNight] = useState(() => isDeepNight())
+  // De minuit à 4 h : cette nuit. Rien d'ouvert, ou un serveur qui ne connaît pas la nuit : le soir qui vient.
+  const first = useHomeV2(deepNight ? 'night' : 'tonight')
+  const quiet = deepNight && !!first.data && (first.data.when !== 'night' || first.data.count === 0)
+  const when: HomeWhen = picked ?? (deepNight ? (quiet ? 'evening' : 'night') : 'tonight')
   const [coords, setCoords] = useState<Coords | null>(null)
   const [locating, setLocating] = useState(false)
   const { session } = useAuth()
   const home = useHomeV2(when, coords)
   const data = home.data
-  const current = WHENS.find((w) => w.key === when)!
+  const whens = !deepNight ? WHENS : quiet ? [{ ...WHENS[0], key: 'evening' as const }, WHENS[1]] : nightWhens(new Date())
+  const current = whens.find((w) => w.key === when) ?? whens[0]
   const forYou = useForYou()
   const deadlines = useDeadlines()
   const soon = useSoon(coords)
@@ -181,17 +196,22 @@ export default function Sortir() {
             {coords ? current.title.replace('à Paris', 'près de toi') : current.title}
           </T>
           <T v="small" style={{ marginTop: 8 }}>
-            {when === 'tonight' ? today.charAt(0).toUpperCase() + today.slice(1) : current.label}
-            {count != null ? ` · ${count.toLocaleString('fr-FR')} sortie${count > 1 ? 's' : ''}` : ''}
+            {when === 'weekend' ? current.label : today.charAt(0).toUpperCase() + today.slice(1)}
+            {count != null ? ` · ${count.toLocaleString('fr-FR')} sortie${count > 1 ? 's' : ''}${when === 'night' ? ' encore en cours' : ''}` : ''}
           </T>
+          {data?.ongoing && data.when === when ? (
+            <T v="small" style={{ color: colors.faint }}>
+              En plus : {data.ongoing.toLocaleString('fr-FR')} expo{data.ongoing > 1 ? 's' : ''} et saison{data.ongoing > 1 ? 's' : ''} · Cinéma à part
+            </T>
+          ) : null}
           <SearchButton onPress={() => openAgenda('', true)} style={{ marginTop: 16 }} />
         </View>
 
         <View style={styles.pills}>
-          {WHENS.map((w) => (
+          {whens.map((w) => (
             <Pill key={w.key} label={w.label} active={when === w.key} onPress={() => setWhen(w.key)} />
           ))}
-          <Pill label="Gratuit" a11y={`Sorties gratuites, ${when === 'tonight' ? 'ce soir' : 'ce week-end'}`} onPress={() => openAgenda(`when=${when}&free=1`)} />
+          <Pill label="Gratuit" a11y={`Sorties gratuites, ${when === 'weekend' ? 'ce week-end' : 'ce soir'}`} onPress={() => openAgenda(`when=${when}&free=1`)} />
           <Pill label={locating ? 'Position…' : 'Près de moi'} active={!!coords} onPress={() => void toggleNear()} />
         </View>
 
@@ -217,7 +237,7 @@ export default function Sortir() {
             ) : null}
 
             <View style={styles.section}>
-              <SectionHeader title={data.picksTitle ?? 'Notre choix'} onMore={() => openAgenda(`when=${when}`)} moreLabel={when === 'tonight' ? 'Tout ce soir' : 'Tout voir'} />
+              <SectionHeader title={data.picksTitle ?? 'Notre choix'} onMore={() => openAgenda(`when=${when}`)} moreLabel={when === 'tonight' || when === 'evening' ? 'Tout ce soir' : 'Tout voir'} />
               {data.picks.length ? (
                 <Rail data={data.picks} gap={14} render={(e) => <EventCard event={e} variant="poster" origin="choix" />} />
               ) : (

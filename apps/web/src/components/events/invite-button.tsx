@@ -6,7 +6,7 @@ import type { InviteResponse } from '@/lib/api-v2/contract'
 import { shareText } from './share-text'
 import { cn } from '@/lib/utils'
 
-/** « On y va ? » : un lien à envoyer à ses amis, qui répondent sans compte. */
+/** « Proposer à des amis » : un lien à envoyer à ses amis, qui répondent sans compte. */
 export function InviteButton({ eventId, className }: { eventId: string; className?: string }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -41,10 +41,10 @@ export function InviteButton({ eventId, className }: { eventId: string; classNam
         type="button"
         onClick={go}
         disabled={busy}
-        className="t-small inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-border-strong bg-surface px-4 font-semibold text-ink transition-colors hover:border-ink disabled:opacity-60"
+        className="t-body inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-border-strong bg-surface px-4 font-semibold text-ink transition-colors hover:border-ink disabled:opacity-60"
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
-        On y va ?
+        Proposer à des amis
       </button>
       {note && (
         <p className="t-small mt-1.5 break-words text-text-secondary" role="status">

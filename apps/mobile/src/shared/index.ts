@@ -11,6 +11,7 @@ export {
   parisWeekStart,
   effectiveEnd,
   isLongRun,
+  isDeepNight,
   isOngoing,
   formatTime,
   formatDayLabel,

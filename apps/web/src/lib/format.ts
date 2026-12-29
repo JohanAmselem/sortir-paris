@@ -102,6 +102,9 @@ export const SOURCE_LABELS: Record<string, string> = {
   paris_fr: 'paris.fr',
 }
 
+/** « sur Ticketmaster », « sur le site officiel du lieu ». */
+export const sourceNamed = (source: string): string => sourceLabel(source).replace(/^site officiel/, 'le site officiel')
+
 export function sourceLabel(source: string): string {
   // venue_* sources are the venue's own website ("Venue Lacigale" meant nothing to readers).
   if (source.startsWith('venue_')) return SOURCE_LABELS[source] ?? 'site officiel du lieu'

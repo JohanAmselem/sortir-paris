@@ -10,6 +10,7 @@ import {
   formatWhen,
   getDateWindow,
   getWindow,
+  isDeepNight,
   overlapsWindow,
   parisDate,
   parisNightDay,
@@ -243,5 +244,20 @@ describe('fenêtres qui finissent avec la nuit', () => {
   it('à 1 h, « ce soir » reste la nuit en cours', () => {
     const at1 = new Date('2026-11-24T00:00:00Z')
     expect(getWindow('tonight', at1).end.toISOString()).toBe('2026-11-24T03:00:00.000Z')
+  })
+})
+
+describe('après minuit (SOR-002)', () => {
+  const at = new Date('2026-12-28T23:30:00Z') // mardi 29, 0 h 30 à Paris
+  it('« cette nuit » finit au petit matin, « ce soir » est celui du mardi', () => {
+    expect(isDeepNight(at)).toBe(true)
+    expect(isDeepNight(new Date('2026-12-29T03:00:00Z'))).toBe(false)
+    expect(getWindow('night', at)).toMatchObject({ start: at, end: new Date('2026-12-29T05:00:00Z') })
+    expect(getWindow('evening', at)).toMatchObject({ start: new Date('2026-12-29T16:00:00Z'), end: new Date('2026-12-30T03:00:00Z') })
+    expect(getWindow('night', at).end < getWindow('evening', at).start).toBe(true)
+  })
+  it('une sortie en cours dit jusqu’à quand', () => {
+    expect(formatWhen({ startDate: '2026-12-28T20:00:00Z', endDate: '2026-12-29T00:00:00Z' }, at)).toBe("Jusqu'à 1h")
+    expect(formatWhen({ startDate: '2026-12-28T20:00:00Z', endDate: '2026-12-29T00:00:00Z' }, new Date('2026-12-28T21:00:00Z'))).not.toMatch(/^Jusqu/)
   })
 })

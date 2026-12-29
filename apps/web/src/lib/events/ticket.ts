@@ -36,6 +36,22 @@ export function ofVenue(name: string): string {
   return /^[aeiouyéèêàâîôû]/i.test(name) ? `d’${name}` : `de ${name}`
 }
 
+/** « au Café de la Danse », « à La Cigale », « à l’Olympia » ; `null` quand l'article n'est pas sûr. */
+export function atVenue(name: string): string | null {
+  if (/^L[’']/i.test(name)) return `à l’${name.slice(2)}`
+  const of = ofVenue(name)
+  if (of.startsWith('du ')) return `au ${of.slice(3)}`
+  if (of.startsWith('des ')) return `aux ${of.slice(4)}`
+  if (/^La\s/i.test(name)) return `à la ${name.slice(3)}`
+  if (/^(salle|maison|philharmonie|cité|comédie|fondation|péniche|scène|seine)(\s|$)/i.test(name)) return `à la ${name}`
+  return null
+}
+
+/** « Vu le 28 décembre sur Ticketmaster » (FIC-003) : lu à cette date, pas garanti. */
+export function sourceSeen(lastSeenAt: string | null, now: Date): string | null {
+  return lastSeenAt ? `Vu le ${premier(formatLongDay(new Date(lastSeenAt), now)).replace(/^\S+ /, '')} sur` : null
+}
+
 /** « Vu le 28 décembre à 15 h 58 sur le site de La Cigale » : qui le dit, et quand. */
 export function soldOutSeen(ticket: TicketInfo, venueName: string | null | undefined, now: Date): string | null {
   if (!ticket.seenAt) return null

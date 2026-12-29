@@ -54,7 +54,7 @@ export const undatedRunSql = sql`(${isLongRunSql} and (coalesce(${categories.slu
 
 /** Pièces, humour et expositions : une période sans ses jours ne dit rien de « ce soir ». */
 export const RUN_CATEGORIES = ['theatre', 'spectacles', 'expos']
-const EVENING_KEYS = new Set(['now', 'next3h', 'tonight'])
+const EVENING_KEYS = new Set(['now', 'next3h', 'tonight', 'night', 'evening'])
 const ONE_DAY_MS = 36 * 3600_000
 /** Ce qu'on peut proposer pour un soir : ni cours, ni pass, ni bon cadeau, ni repas (CAT-003). */
 const PICKABLE_NATURES = ['sortie', 'lieu']
@@ -343,7 +343,9 @@ export function buildConditions(
   if (query.seenWithinDays) conds.push(sql`${events.lastSeenAt} >= ${ts(new Date(now.getTime() - query.seenWithinDays * 86400_000))}`)
   if (query.createdAfter) conds.push(sql`${events.createdAt} > ${ts(new Date(query.createdAfter))}`)
   if (query.excludeTitle) conds.push(sql`lower(${events.title}) <> ${query.excludeTitle.toLowerCase()}`)
-  const evening = window?.key === 'tonight' || window?.key === 'next3h'
+  const evening = window ? ['tonight', 'next3h', 'night', 'evening'].includes(window.key) : false
+  // « Encore ouvert » : une fin donnée par la source, ou pas encore commencé. Jamais une durée supposée.
+  if (window?.key === 'night') conds.push(sql`(${start} >= ${ts(now)} or ${events.endDate} is not null or ${events.sessionMinutes} is not null)`)
   // Qui cherche « bon cadeau » ou « cours de salsa » le trouve toujours.
   if (query.bookable || (evening && !query.q)) conds.push(sql`${events.nature} in ${PICKABLE_NATURES}`)
   if (evening) {
@@ -585,7 +587,7 @@ export function withTimeout<T>(promise: Promise<T>, ms = 8000, label = 'query'):
 // Keyed by the query only: entries are refreshed in the background every 5 min and
 // the previous result keeps being served while (or if) the refresh fails.
 // 15 min: the catalogue changes twice a day (scrapes); each refresh is a database query.
-const cachedQuery = unstable_cache(runQuery, ['events-query-v11'], { revalidate: 900, tags: ['events'] })
+const cachedQuery = unstable_cache(runQuery, ['events-query-v12'], { revalidate: 900, tags: ['events'] })
 
 /** Cached, time-bucketed event query. Geolocated queries are rounded to ~100 m for cache hits. */
 export function queryEvents(query: EventQuery): Promise<EventPage> {

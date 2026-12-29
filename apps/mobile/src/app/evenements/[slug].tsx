@@ -5,13 +5,13 @@
  * dates ; le même lieu. Plus d'avis (le Club sort, décision du 23/11).
  */
 import { useEffect, useMemo, useState } from 'react'
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router, useLocalSearchParams } from 'expo-router'
-import { ArrowRight, CalendarDays, CalendarPlus, Check, ChevronLeft, MapPin, Share2, Ticket, UsersRound } from 'lucide-react-native'
+import { ArrowRight, CalendarDays, CalendarPlus, ChevronLeft, MapPin, Share2, Ticket } from 'lucide-react-native'
 import { formatCountdown, formatShortDay, formatTime, isLongRun, parisISODate, eventShareText, type CardEvent, type EventDetailV1 } from '@/shared'
-import { countView, useAttendance, useCreateInvite, useEvent, useNewServer, useToggleAttend } from '@/lib/queries'
+import { countView, useCreateInvite, useEvent, useNewServer } from '@/lib/queries'
 import { useSession } from '@/lib/auth'
 import { errorMessage, RedirectSignal } from '@/lib/api'
 import { addToCalendar, openBooking, openDirections, shareInvite, shareLink } from '@/lib/actions'
@@ -21,10 +21,11 @@ import { EventImage } from '@/components/EventImage'
 import { SaveButton } from '@/components/SaveButton'
 import { EventCard } from '@/components/EventCard'
 import { ArtistFollowButton } from '@/components/event/ArtistFollow'
-import { Button, Chip, ErrorState, IconButton, Loading, Notice, SectionHeader, T } from '@/components/ui'
+import { Button, ErrorState, IconButton, Loading, Notice, SectionHeader, T } from '@/components/ui'
 import { colors, fonts, GUTTER, radius, type } from '@/theme'
 
-const HERO = 420
+/** Titre, date, lieu et prix visibles sans défiler (FIC-008). */
+const HERO = 330
 
 function Fact({ icon, primary, secondary, action, onAction, onPress, label }: { icon: React.ReactNode; primary: string; secondary?: string | null; action?: string; onAction?: () => void; onPress?: () => void; label?: string }) {
   const body = (
@@ -92,6 +93,12 @@ function Rail({ title, events }: { title: string; events: CardEvent[] }) {
   )
 }
 
+/** Un e-mail déjà adressé, avec la fiche concernée (FIC-003). */
+const reportError = (ev: EventDetailV1) =>
+  Linking.openURL(
+    `mailto:contact@panameclub.fr?subject=${encodeURIComponent(`Une erreur sur « ${ev.title} »`)}&body=${encodeURIComponent(`La fiche : ${ev.webUrl}\n\nCe qui ne va pas : `)}`
+  ).catch(() => showToast('Écris-nous à contact@panameclub.fr'))
+
 export default function EventScreen() {
   useStatusBar('light')
   const { slug } = useLocalSearchParams<{ slug: string }>()
@@ -99,8 +106,6 @@ export default function EventScreen() {
   const session = useSession()
   const q = useEvent(slug)
   const ev = q.data?.event
-  const attendance = useAttendance(ev?.id)
-  const attend = useToggleAttend(ev?.id ?? '')
   const invite = useCreateInvite()
   const canInvite = useNewServer()
   const [expanded, setExpanded] = useState(false)
@@ -162,8 +167,6 @@ export default function EventScreen() {
   const now = new Date()
   const start = new Date(ev.startDate)
   const longRun = isLongRun(ev)
-  const isAttending = !!attendance.data?.isAttending
-  const attendCount = attendance.data?.count ?? ev.attendanceCount
   const description = (ev.description || ev.shortDesc || '').replace(/\s+\n/g, '\n').trim()
   const long = description.length > 420
   const area = ev.venue ? ev.venue.arrondissement ?? ev.venue.city : null
@@ -190,10 +193,6 @@ export default function EventScreen() {
   const tonight = parisISODate(start) === parisISODate(now)
   const nextOpen = soldOut ? data.otherDates.find((d) => !d.soldOut && new Date(d.startDate) > now) : undefined
 
-  const onAttend = () => {
-    if (!session) return router.push({ pathname: '/connexion', params: { raison: 'jyvais' } })
-    attend.mutate(!isAttending)
-  }
   const onInvite = () => {
     if (!session) return router.push({ pathname: '/connexion', params: { raison: 'inviter' } })
     if (invite.isPending) return
@@ -235,7 +234,13 @@ export default function EventScreen() {
               <Notice text="Séance à vérifier : la page de réservation ne répond plus. Regarde auprès du lieu avant de te déplacer." tone="warning" />
             </View>
           ) : null}
-          {ev.past && !ev.cancelled ? <View style={styles.notice}><Notice text="Cette sortie est terminée." tone="warning" /></View> : null}
+          {ev.past && !ev.cancelled && ev.comeback ? (
+            <Pressable accessibilityRole="link" onPress={() => router.push({ pathname: '/evenements/[slug]', params: { slug: ev.comeback!.slug } })} style={styles.notice}>
+              <Notice text={`${ev.comeback.lead} ${ev.comeback.rest} Voir cette date`} tone="warning" />
+            </Pressable>
+          ) : ev.past && !ev.cancelled ? (
+            <View style={styles.notice}><Notice text="Cette sortie est terminée." tone="warning" /></View>
+          ) : null}
 
           {ev.pause && !ev.cancelled ? <View style={styles.notice}><Notice text={ev.pause} tone="warning" /></View> : null}
 
@@ -276,23 +281,8 @@ export default function EventScreen() {
             ) : null}
           </View>
 
-          {!ev.past ? (
-            <View style={styles.attendRow}>
-              <Chip
-                label={isAttending ? 'J’y vais' : 'J’y vais ?'}
-                active={isAttending}
-                icon={isAttending ? <Check size={16} color={colors.bg} /> : undefined}
-                onPress={onAttend}
-              />
-              {canInvite && !ev.cancelled ? (
-                <Chip label={invite.isPending ? 'Un instant…' : 'On y va ?'} icon={<UsersRound size={16} color={colors.text} />} onPress={onInvite} />
-              ) : null}
-              {attendCount > 0 ? (
-                <T v="small">
-                  {attendCount} membre{attendCount > 1 ? 's y vont' : ' y va'}
-                </T>
-              ) : null}
-            </View>
+          {!ev.past && canInvite && !ev.cancelled ? (
+            <Button label={invite.isPending ? 'Un instant…' : 'Proposer à des amis'} kind="secondary" onPress={onInvite} style={{ marginTop: 16 }} />
           ) : null}
 
           {description ? (
@@ -308,7 +298,10 @@ export default function EventScreen() {
             </View>
           ) : null}
           <T v="small" style={{ marginTop: 12, color: colors.faint }}>
-            Infos : {ev.sourceLabel}. Horaires et prix à confirmer sur la billetterie.
+            {ev.sourceSeen ? `${ev.sourceSeen} ` : `Infos : ${ev.sourceLabel}. Horaires et prix à confirmer sur la billetterie. `}
+            <Text accessibilityRole="link" onPress={() => void reportError(ev)} style={{ fontFamily: fonts.semibold, color: colors.accent }}>
+              Une erreur ? Dis-le nous
+            </Text>
           </T>
 
           {data.artists.length ? (
@@ -415,7 +408,6 @@ const styles = StyleSheet.create({
   dayWeek: { fontFamily: fonts.medium, fontSize: 14, color: colors.text },
   dayNum: { fontFamily: fonts.bold, fontSize: 15, color: colors.text },
   dayTextOn: { color: colors.bg },
-  attendRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 16 },
   more: { fontFamily: fonts.semibold, fontSize: 15, color: colors.accent },
   dateRow: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   dateDay: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text },

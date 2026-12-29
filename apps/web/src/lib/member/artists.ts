@@ -3,6 +3,7 @@
  * through withStatementTimeout, is LIMITed and uses idx_event_artists_key.
  */
 import 'server-only'
+import { comebackView, soleArtist, type Comeback } from '@/lib/events/comeback'
 import { unstable_cache } from 'next/cache'
 import { and, asc, eq, gte, inArray, isNull, sql } from 'drizzle-orm'
 import { alertSettings, db, eventArtists, events, userFollows, venues, withStatementTimeout } from '@sortir/db'
@@ -100,6 +101,8 @@ export interface ArtistDate {
   startDate: string
   timeKnown: boolean
   venueName: string | null
+  /** L'artiste est donné par la source, pas déduit du titre. */
+  fromSource?: boolean
 }
 
 const MAX_DATES_ROWS = 300
@@ -158,6 +161,7 @@ async function loadUpcomingArtistDates(key: string): Promise<ArtistDate[]> {
         startDate: events.startDate,
         timeKnown: events.timeKnown,
         venueName: venues.name,
+        origin: eventArtists.origin,
       })
       .from(eventArtists)
       .innerJoin(events, eq(events.id, eventArtists.eventId))
@@ -173,15 +177,29 @@ async function loadUpcomingArtistDates(key: string): Promise<ArtistDate[]> {
     startDate: r.startDate instanceof Date ? r.startDate.toISOString() : String(r.startDate),
     timeKnown: r.timeKnown,
     venueName: r.venueName,
+    fromSource: r.origin === 'source',
   }))
 }
 
-const cachedUpcomingArtistDates = unstable_cache(loadUpcomingArtistDates, ['artist-dates-v1'], { revalidate: 1800, tags: ['events'] })
+const cachedUpcomingArtistDates = unstable_cache(loadUpcomingArtistDates, ['artist-dates-v2'], { revalidate: 1800, tags: ['events'] })
 
 /** Empty for an invalid key; throws on database errors (the API answers with an empty list). */
 export async function getUpcomingArtistDates(key: string): Promise<ArtistDate[]> {
   if (!isValidArtistKey(key)) return []
   return withTimeout(cachedUpcomingArtistDates(key), STATEMENT_TIMEOUT_MS + 1500, 'artistDates')
+}
+
+/** La prochaine date de l'artiste d'une fiche passée (FIC-009) ; `null` si l'artiste n'est pas identifié. */
+export async function safeGetComeback(e: { title: string; startDate: string }, linked: Array<{ key: string }>, now: Date): Promise<Comeback | null> {
+  const artist = soleArtist(e.title, linked)
+  if (!artist) return null
+  try {
+    const next = (await getUpcomingArtistDates(artist.key)).find((d) => new Date(d.startDate) > now && (artist.linked || d.fromSource))
+    return next ? comebackView(e.startDate, next, now) : null
+  } catch (err) {
+    console.error('[comeback]', err)
+    return null
+  }
 }
 
 /** Artists of one event (event pages), cached with the page data. */

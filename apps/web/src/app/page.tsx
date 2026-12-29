@@ -1,14 +1,13 @@
 import Link from 'next/link'
 import { BellRing, ChevronRight } from 'lucide-react'
 import { ForYou } from '@/components/home/for-you'
-import { LetterBlock } from '@/components/letter/letter-signup'
 import { getDeadlines } from '@/lib/deadlines'
 import { HomeTop } from '@/components/home/home-top'
 import { DataUnavailable, EventList, EventRail, SectionHeader } from '@/components/events/blocks'
 import { EventImage } from '@/components/ui/event-image'
-import { getHomeV2 } from '@/lib/home-v2'
+import { bookEarly, getHomeV2 } from '@/lib/home-v2'
 import { agendaHref } from '@/lib/agenda-view'
-import { getWindow, parisParts } from '@/lib/paris-time'
+import { getWindow, isDeepNight, parisParts } from '@/lib/paris-time'
 import { safeJsonLd } from '@/lib/json-ld'
 import { SITE_URL } from '@/lib/site'
 import type { DeadlinesResponse, EnvieTile, HomeV2Response, HomeWhen } from '@/lib/api-v2/contract'
@@ -33,9 +32,15 @@ function dateLines(now: Date): Record<HomeWhen, string> {
   const tomorrow = getWindow('tomorrow', now)
   const weekend = getWindow('weekend', now)
   const lastDay = new Date(weekend.end.getTime() - 6 * 3600_000)
+  const evening = getWindow('evening', now)
+  // « Nuit du lundi 28 au mardi 29 décembre »
+  const eve = new Date(now.getTime() - 6 * 3600_000)
+  const oneMonth = parisParts(eve).month === parisParts(now).month
   const sameMonth = parisParts(weekend.start).month === parisParts(lastDay).month
   return {
     tonight: cap(fmtDay.format(tonight.start)),
+    evening: cap(fmtDay.format(evening.start)),
+    night: `Nuit du ${(oneMonth ? fmtWeekday : fmtDay).format(eve)} au ${fmtDay.format(now)}`,
     tomorrow: cap(fmtDay.format(tomorrow.start)),
     weekend: `Du ${(sameMonth ? fmtWeekday : fmtDay).format(weekend.start)} au ${fmtDay.format(lastDay)}`,
   }
@@ -66,7 +71,10 @@ export default async function HomePage() {
   let home = EMPTY
   let failed = false
   try {
-    home = await getHomeV2('tonight')
+    // De minuit à 4 h : ce qui est encore ouvert ; si rien ne l'est, le soir qui vient (SOR-002).
+    const night = isDeepNight()
+    home = await getHomeV2(night ? 'night' : 'tonight')
+    if (night && home.count === 0) home = await getHomeV2('evening')
   } catch (err) {
     console.error('[accueil]', err)
     // Hors construction du site : l'erreur remonte, et la dernière bonne page reste servie.
@@ -74,6 +82,8 @@ export default async function HomePage() {
     failed = true
   }
   const deadlines: DeadlinesResponse = await getDeadlines().catch(() => ({ ending: [], toBook: [] }))
+  // Un seul bloc pour ce qui se réserve à l'avance (ACC-004) : les billetteries qui ouvrent et les grosses dates.
+  const early = bookEarly(deadlines.toBook.map((d) => d.event), home.bigDates)
   const now = home.generatedAt ? new Date(home.generatedAt) : new Date()
 
   const jsonLd = {
@@ -93,7 +103,7 @@ export default async function HomePage() {
     <div className="pb-6">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
 
-      <HomeTop initial={{ when: home.when, picks: home.picks, count: home.count, picksTitle: home.picksTitle }} dateLines={dateLines(now)} nowIso={now.toISOString()} failed={failed} />
+      <HomeTop initial={{ when: home.when, picks: home.picks, count: home.count, ongoing: home.ongoing, picksTitle: home.picksTitle }} dateLines={dateLines(now)} nowIso={now.toISOString()} failed={failed} />
       {failed && <DataUnavailable className="mx-4 mt-6" />}
 
       <ForYou />
@@ -122,25 +132,6 @@ export default async function HomePage() {
         </section>
       )}
 
-      {home.bigDates.length > 0 && (
-        <section aria-labelledby="grosses-dates-titre" className="px-4 pt-10">
-          <SectionHeader
-            id="grosses-dates-titre"
-            title="Les grosses dates"
-            href="/agenda"
-            linkLabel="Agenda"
-          />
-          <EventRail events={home.bigDates.slice(0, 10)} now={now} dateBox className="mt-4" />
-        </section>
-      )}
-
-      {deadlines.toBook.length >= 3 && (
-        <section aria-labelledby="reserver-titre" className="px-4 pt-10">
-          <SectionHeader id="reserver-titre" title="À réserver" sub="La billetterie vient d’ouvrir, ou ouvre bientôt" />
-          <EventRail events={deadlines.toBook.slice(0, 8).map((d) => d.event)} now={now} dateBox className="mt-4" />
-        </section>
-      )}
-
       {deadlines.ending.length > 0 && (
         <section aria-labelledby="fini-titre" className="px-4 pt-10">
           <SectionHeader id="fini-titre" title="Bientôt fini" href="/agenda?affiche=1" />
@@ -148,9 +139,14 @@ export default async function HomePage() {
         </section>
       )}
 
-      <LetterBlock source="accueil" className="mx-4 mt-12" />
+      {early.length > 0 && (
+        <section aria-labelledby="reserver-titre" className="px-4 pt-10">
+          <SectionHeader id="reserver-titre" title="À réserver tôt" href="/agenda" linkLabel="Agenda" />
+          <EventRail events={early} now={now} dateBox className="mt-4" />
+        </section>
+      )}
 
-      <Link href="/alertes-concerts" className="mx-4 mt-3 flex min-h-16 items-center gap-3 rounded-2xl border border-border bg-surface px-5 py-3 transition-colors hover:border-border-strong">
+      <Link href="/alertes-concerts" className="mx-4 mt-10 flex min-h-16 items-center gap-3 rounded-2xl border border-border bg-surface px-5 py-3 transition-colors hover:border-border-strong">
         <BellRing className="h-5 w-5 shrink-0 text-accent" aria-hidden />
         <span className="t-body min-w-0 flex-1 font-semibold leading-snug text-ink">Sois prévenu quand tes artistes passent à Paris</span>
         <ChevronRight className="h-5 w-5 shrink-0 text-text-muted" aria-hidden />

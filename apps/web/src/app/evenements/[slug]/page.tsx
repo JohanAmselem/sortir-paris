@@ -7,12 +7,11 @@ import { EventImage } from '@/components/ui/event-image'
 import { SaveButton } from '@/components/events/save-button'
 import { ShareButton } from '@/components/ui/share-button'
 import { ViewTracker } from '@/components/events/view-tracker'
-import { AttendButton } from '@/components/events/attend-button'
 import { InviteButton } from '@/components/events/invite-button'
 import { LetterBlock } from '@/components/letter/letter-signup'
 import { FollowButton } from '@/components/follow/follow-button'
 import { followableFromTitle } from '@/lib/follows'
-import { safeGetEventArtists } from '@/lib/member/artists'
+import { safeGetComeback, safeGetEventArtists } from '@/lib/member/artists'
 import { Fact } from '@/components/events/fact'
 import { RunDays } from '@/components/events/run-days'
 import { BookingBar, BookingButton, IdeasButton } from '@/components/events/booking'
@@ -22,13 +21,13 @@ import { eventAction, priceFact } from '@/lib/events/action'
 import { getEventBySlug, getReopening, getRunEnd, type EventDetail } from '@/lib/events/detail'
 import { pauseView, runView, upcomingSessions } from '@/lib/events/sessions'
 import { googleCalendarUrl } from '@/lib/google-calendar'
-import { freshTicket, nextOpenDate, schemaAvailability, soldOutSeen, type TicketState } from '@/lib/events/ticket'
+import { freshTicket, nextOpenDate, schemaAvailability, soldOutSeen, sourceSeen, type TicketState } from '@/lib/events/ticket'
 import { safeGetWorkDates } from '@/lib/events/works'
 import { WORK_CATEGORIES, isGenericWorkSlug, workSlug } from '@/lib/events/works-utils'
 import { bucketNow, diversify, safeQueryEvents } from '@/lib/events/query'
 import { effectiveEnd, formatCountdown, formatFullWhen, formatLongDay, formatShortDay, isLongRun, parisISODate, parisMonthKey, urgencyBadge } from '@/lib/paris-time'
 import { formatHour, premier } from '@/lib/agenda-view'
-import { formatPrice, looksCancelled, safeUrl, sourceLabel, typo } from '@/lib/format'
+import { formatPrice, looksCancelled, safeUrl, sourceNamed, typo } from '@/lib/format'
 import { eventShareText } from '@/lib/share-text'
 import { safeJsonLd } from '@/lib/json-ld'
 import { absoluteUrl } from '@/lib/site'
@@ -136,6 +135,10 @@ function eventJsonLd(e: EventDetail, past: boolean, ticket: TicketState) {
   }
 }
 
+/** Un e-mail déjà adressé, avec la fiche concernée : rien à recopier (FIC-003). */
+const reportHref = (e: EventDetail) =>
+  `mailto:contact@panameclub.fr?subject=${encodeURIComponent(`Une erreur sur « ${e.title} »`)}&body=${encodeURIComponent(`La fiche : ${absoluteUrl(`/evenements/${e.slug}`)}\n\nCe qui ne va pas : `)}`
+
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** « 28 bd des Capucines · 9e » (sans répéter la ville déjà dans l'adresse). */
@@ -209,6 +212,8 @@ export default async function EventPage({ params }: Props) {
     hasWork ? safeGetWorkDates(work) : Promise.resolve([]),
     safeGetEventArtists(event.id),
   ])
+  // Une sortie passée mène d'abord à la prochaine date du même artiste (FIC-009).
+  const comeback = past && !cancelled ? await safeGetComeback(event, eventArtists, now) : null
   // Suivre : les artistes liés à la sortie, sinon le titre.
   const followTargets = eventArtists.length ? eventArtists.slice(0, 4) : followable && isMusic ? [{ key: followable.term, name: followable.label }] : []
   const otherDates = workDates.filter((d) => d.id !== event.id && new Date(d.startDate) >= now)
@@ -254,7 +259,7 @@ export default async function EventPage({ params }: Props) {
 
       <article className="pb-32 md:pb-16">
         <div className="md:grid md:grid-cols-[1.05fr_1fr] md:gap-10 md:px-4 md:pt-8">
-          <div className="relative aspect-[4/5] max-h-[78vh] w-full overflow-hidden bg-surface sm:aspect-[4/3] md:aspect-[4/5] md:rounded-2xl">
+          <div className="relative aspect-[13/10] max-h-[78vh] w-full overflow-hidden bg-surface md:aspect-[4/5] md:rounded-2xl">
             <EventImage
               src={event.imageUrl}
               alt={event.title}
@@ -278,8 +283,19 @@ export default async function EventPage({ params }: Props) {
           <div className="relative -mt-10 px-4 md:mt-0 md:px-0">
             {(past || cancelled) && (
               <div className="t-body mb-4 rounded-xl border border-neon/40 bg-neon-soft px-4 py-3 text-ink" role="status">
-                {cancelled ? 'Cette sortie a été annulée par l’organisateur.' : 'Cette sortie est terminée.'}{' '}
-                {similarEvents.length > 0 && (
+                {comeback ? (
+                  <>
+                    <strong className="font-bold">{comeback.lead}</strong> {comeback.rest}{' '}
+                    <Link href={`/evenements/${comeback.slug}`} className="font-semibold text-accent underline underline-offset-2">
+                      Voir cette date
+                    </Link>
+                  </>
+                ) : cancelled ? (
+                  'Cette sortie a été annulée par l’organisateur.'
+                ) : (
+                  'Cette sortie est terminée.'
+                )}{' '}
+                {!comeback && similarEvents.length > 0 && (
                   <a href="#similaires" className="font-semibold text-accent underline underline-offset-2">
                     Voir des sorties du même genre
                   </a>
@@ -387,12 +403,8 @@ export default async function EventPage({ params }: Props) {
               </div>
             )}
             {live && (
-              <>
-                <div className="mt-4 flex items-start gap-2.5">
-                  <AttendButton eventId={event.id} className="flex-1" />
-                  <InviteButton eventId={event.id} className="flex-1" />
-                </div>
-              </>
+              // Une seule action pour y aller à plusieurs (FIC-006) ; « Garder » dit déjà « j'y serai ».
+              <InviteButton eventId={event.id} className="mt-4" />
             )}
 
             {text && (
@@ -402,15 +414,18 @@ export default async function EventPage({ params }: Props) {
               </div>
             )}
             <p className="t-small mt-4 text-text-muted">
-              Infos :{' '}
+              {sourceSeen(event.lastSeenAt, now) ?? 'Infos :'}{' '}
               {safeUrl(event.sourceUrl) ? (
                 <OutboundLink href={safeUrl(event.sourceUrl)!} eventId={event.id} source={event.source} kind="source" className="underline underline-offset-2 hover:text-ink">
-                  {sourceLabel(event.source)}
+                  {sourceNamed(event.source)}
                 </OutboundLink>
               ) : (
-                sourceLabel(event.source)
-              )}{' '}
-              · à confirmer sur la billetterie
+                sourceNamed(event.source)
+              )}
+              .{' '}
+              <a href={reportHref(event)} className="font-semibold text-accent hover:underline">
+                Une erreur ? Dis-le nous
+              </a>
             </p>
 
             {followTargets.length > 0 && (

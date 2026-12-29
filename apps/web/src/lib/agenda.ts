@@ -39,8 +39,10 @@ export function isAfficheMode(params: Params): boolean {
 export function agendaQuery(params: Params, now: Date = new Date()): EventQuery {
   const q = parseEventParams(params, now, { readDates: true })
   if (isAfficheMode(params)) return { ...q, runsOnly: true, ongoingOnly: true, sort: q.near ? 'distance' : 'ending' }
+  // La nuit, on cherche justement ce qui a déjà commencé.
+  const night = resolveWindow(q.when, now)?.key === 'night'
   // Autour d'une station, on garde l'ordre des dates : la distance ne sert qu'à « près de moi ».
-  return { ...q, sort: q.near && !q.station ? 'distance' : 'soon', excludeOngoing: true }
+  return { ...q, sort: q.near && !q.station ? 'distance' : 'soon', ...(night ? {} : { excludeOngoing: true }) }
 }
 
 function understand(query: EventQuery, whenLabel: string | null, text: string | null): AgendaUnderstood {
@@ -123,6 +125,20 @@ function listQuery(q: EventQuery): EventQuery {
   return rest
 }
 
+/** Les expos et saisons déjà en cours pendant la période, montrées à part. */
+const ongoingQuery = (query: EventQuery): EventQuery => ({ ...query, excludeOngoing: false, ongoingOnly: true, runsOnly: true, cursor: null, sort: 'ending', limit: 10 })
+
+/**
+ * Le nombre de sorties d'une période, tel que l'Agenda et « Ce soir » l'écrivent (ACC-002) : la même
+ * requête, donc la même réponse gardée en mémoire. Cinéma à part, expos et saisons comptées en plus.
+ */
+export async function windowTotals(when: string): Promise<{ count: number; ongoing: number }> {
+  const query = listQuery(agendaQuery(withoutCinema(new URLSearchParams({ when }))))
+  const [list, ongoing] = await Promise.all([safeQueryEvents({ ...query, limit: AGENDA_PAGE, offset: 0 }), when === 'night' ? null : safeQueryEvents(ongoingQuery(query))])
+  if ('error' in list && list.error) throw new Error('window totals failed')
+  return { count: list.total ?? 0, ongoing: ongoing && !ongoing.error ? (ongoing.total ?? 0) : 0 }
+}
+
 async function readAgenda(params: Params, opts: AgendaOptions): Promise<AgendaResponse> {
   const now = new Date()
   const read = agendaQuery(params, now)
@@ -138,8 +154,8 @@ async function readAgenda(params: Params, opts: AgendaOptions): Promise<AgendaRe
   const [page, ongoing, months, days, artists, venues] = await Promise.all([
     safeQueryEvents({ ...query, limit, offset }),
     // Une expo en cours n'a pas d'heure de début ce soir-là : rien à montrer « après 22 h ».
-    firstPage && !affiche && !query.hour
-      ? safeQueryEvents({ ...query, excludeOngoing: false, ongoingOnly: true, runsOnly: true, cursor: null, sort: 'ending', limit: 10 })
+    firstPage && !affiche && !query.hour && window?.key !== 'night'
+      ? safeQueryEvents(ongoingQuery(query))
       : null,
     firstPage ? safe(getMonthCounts(query), [], 'months') : null,
     firstPage && window?.key === 'calendar-month' && query.when ? safe(getDayCounts(query, query.when), [], 'days') : null,

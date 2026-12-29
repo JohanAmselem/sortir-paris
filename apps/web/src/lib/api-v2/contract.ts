@@ -10,7 +10,8 @@ import type { CardEvent } from '../events/types'
 import type { BackId, BudgetId, LeaveId } from '../evening/evening'
 import type { Tastes } from '../tastes'
 
-export type HomeWhen = 'tonight' | 'tomorrow' | 'weekend'
+/** `night` : de minuit à 4 h, ce qui est encore ouvert ; `evening` : le soir qui vient. */
+export type HomeWhen = 'tonight' | 'tomorrow' | 'weekend' | 'night' | 'evening'
 
 export interface EnvieTile {
   slug: 'concerts' | 'scene' | 'expos' | 'soirees' | 'famille' | 'gratuit'
@@ -25,8 +26,10 @@ export interface HomeV2Response {
   when: HomeWhen
   /** « Ce soir », « Demain », « Ce week-end » */
   whenLabel: string
-  /** Nombre de sorties dans la fenêtre (hors séances de cinéma comptées par film). */
+  /** Nombre de sorties de la période, le même que dans l'Agenda : cinéma à part, expos et saisons en plus. */
   count: number
+  /** Expos et saisons en cours pendant la période, en plus de `count`. */
+  ongoing?: number
   /** Notre choix : 3 à 5 sorties fortes, chacune avec sa raison (`reason`). */
   picks: CardEvent[]
   /** « Notre choix », ou « Ce soir et demain » quand la soirée est trop avancée. */

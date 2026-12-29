@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import type { EventQuery } from '@/lib/events/types'
 import Link from 'next/link'
 import { notFound, permanentRedirect } from 'next/navigation'
-import { ArrowRight, BellRing, CalendarDays, MapPin, Ticket } from 'lucide-react'
+import { ArrowRight, BellRing, CalendarDays, Clock, MapPin, Ticket } from 'lucide-react'
 import { EventImage } from '@/components/ui/event-image'
 import { SaveButton } from '@/components/events/save-button'
 import { ShareButton } from '@/components/ui/share-button'
@@ -12,11 +12,12 @@ import { InviteButton } from '@/components/events/invite-button'
 import { LetterBlock } from '@/components/letter/letter-signup'
 import { FollowButton } from '@/components/follow/follow-button'
 import { followableFromTitle } from '@/lib/follows'
-import { safeEventSoldOut, safeGetEventArtists } from '@/lib/member/artists'
-import { BookingBar, BookingButton } from '@/components/events/booking'
+import { safeGetEventArtists } from '@/lib/member/artists'
+import { BookingBar, BookingButton, IdeasButton } from '@/components/events/booking'
 import { OutboundLink } from '@/components/events/outbound-link'
 import { EventRail, SectionHeader } from '@/components/events/blocks'
 import { getEventBySlug, getRunEnd, type EventDetail } from '@/lib/events/detail'
+import { freshTicket, nextOpenDate, schemaAvailability, soldOutSeen, type TicketState } from '@/lib/events/ticket'
 import { safeGetWorkDates } from '@/lib/events/works'
 import { WORK_CATEGORIES, isGenericWorkSlug, workSlug } from '@/lib/events/works-utils'
 import { bucketNow, diversify, safeQueryEvents } from '@/lib/events/query'
@@ -110,7 +111,7 @@ function googleCalendarUrl(e: EventDetail, now: Date): string {
   return `https://calendar.google.com/calendar/render?${params}`
 }
 
-function eventJsonLd(e: EventDetail, past: boolean) {
+function eventJsonLd(e: EventDetail, past: boolean, ticket: TicketState) {
   const price = formatPrice(e)
   const href = cta(e).href
   return {
@@ -147,7 +148,7 @@ function eventJsonLd(e: EventDetail, past: boolean) {
             '@type': 'Offer',
             price: price.tone === 'free' ? '0' : (Math.min(e.priceMin || e.priceMax, e.priceMax || e.priceMin) / 100).toFixed(2),
             priceCurrency: 'EUR',
-            availability: e.status === 'cancelled' ? 'https://schema.org/Discontinued' : 'https://schema.org/InStock',
+            ...(e.status === 'cancelled' ? { availability: 'https://schema.org/Discontinued' } : schemaAvailability(ticket)),
             ...(href ? { url: href } : {}),
           },
         }
@@ -194,6 +195,8 @@ export default async function EventPage({ params }: Props) {
   // Plus revue par aucune source depuis 14 jours : la fiche reste, l'agenda ne la montre plus.
   const unseen = !past && !cancelled && event.status === 'expired'
   const live = !past && !cancelled
+  const ticket = freshTicket(event.ticket, event.lastSeenAt, now)
+  const soldOut = live && ticket === 'sold_out'
   const when = formatFullWhen(event, now)
   const action = cta(event)
   const badge = past ? null : urgencyBadge(event, now)
@@ -209,6 +212,7 @@ export default async function EventPage({ params }: Props) {
     excludeIds: [event.id],
     excludeTitle: event.title,
     withImage: true,
+    bookable: true,
     sort: 'relevance',
     limit: 12,
   }
@@ -221,7 +225,7 @@ export default async function EventPage({ params }: Props) {
   // « Le même mois dans ce lieu » : le mois de la sortie (ou ce mois-ci pour une expo en cours).
   const monthKey = parisMonthKey(longRun && start < now ? now : start)
   const empty = { events: [], total: 0, hasMore: false }
-  const [similar, sameMonth, runEnd, workDates, eventArtists, soldOut] = await Promise.all([
+  const [similar, sameMonth, runEnd, workDates, eventArtists] = await Promise.all([
     event.category ? safeQueryEvents({ ...similarBase, ...(venueGeo ? { near: venueGeo } : {}) }) : Promise.resolve(empty),
     event.venue
       ? safeQueryEvents({ venueSlug: event.venue.slug, when: monthKey, excludeIds: [event.id], excludeTitle: event.title, sort: 'soon', limit: 10 })
@@ -229,7 +233,6 @@ export default async function EventPage({ params }: Props) {
     runEndPromise,
     hasWork ? safeGetWorkDates(work) : Promise.resolve([]),
     safeGetEventArtists(event.id),
-    isMusic && !past ? safeEventSoldOut(event.id) : Promise.resolve(false),
   ])
   // Suivre : les artistes liés à la sortie, sinon le titre.
   const followTargets = eventArtists.length ? eventArtists.slice(0, 4) : followable && isMusic ? [{ key: followable.term, name: followable.label }] : []
@@ -250,6 +253,9 @@ export default async function EventPage({ params }: Props) {
           secondary: [event.timeKnown ? formatHour(start) : 'Horaire à venir', countdown].filter(Boolean).join(' · '),
         }
   const price = priceFact(event)
+  const nextDate = soldOut ? nextOpenDate(otherDates, event.startDate) : undefined
+  const thatNight = parisISODate(start) === parisISODate(now)
+  const ideas = thatNight ? { href: '/trois-choix', label: 'Trois autres idées ce soir' } : { href: `/agenda?when=${parisISODate(start < now ? now : start)}`, label: 'D’autres idées ce jour-là' }
   const priceFrom = cardPrice(event)
   const bookingDetail = priceFrom.tone === 'paid' ? priceFrom.label : priceFrom.tone === 'free' ? 'gratuit' : null
 
@@ -268,7 +274,7 @@ export default async function EventPage({ params }: Props) {
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(eventJsonLd(event, past)) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(eventJsonLd(event, past, ticket)) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbLd) }} />
       <ViewTracker eventId={event.id} />
 
@@ -288,7 +294,11 @@ export default async function EventPage({ params }: Props) {
             <div className="absolute right-3 top-3 flex gap-2">
               <ShareButton title={event.title} className="border-0 bg-surface-dark/55 backdrop-blur-md hover:bg-surface-dark/75" />
             </div>
-            {badge && <span className="t-micro absolute left-3 top-4 rounded-md bg-neon px-2 py-1 text-paper">{badge}</span>}
+            {soldOut ? (
+              <span className="t-micro absolute left-3 top-4 rounded-md bg-ink px-2 py-1 text-paper">Complet</span>
+            ) : (
+              badge && <span className="t-micro absolute left-3 top-4 rounded-md bg-neon px-2 py-1 text-paper">{badge}</span>
+            )}
           </div>
 
           <div className="relative -mt-10 px-4 md:mt-0 md:px-0">
@@ -309,10 +319,15 @@ export default async function EventPage({ params }: Props) {
               </p>
             )}
 
+            {live && !unseen && event.linkDead && (
+              <p className="t-body mb-4 rounded-xl border border-border-strong bg-surface px-4 py-3 text-ink" role="status">
+                Séance à vérifier : la page de réservation ne répond plus. Regarde auprès du lieu avant de te déplacer.
+              </p>
+            )}
+
             {event.category && (
               <Link href={`/categories/${event.category.slug}`} className="t-micro inline-flex min-h-8 items-center text-accent hover:underline">
                 {event.category.name}
-                {soldOut && live ? ' · Complet' : ''}
               </Link>
             )}
             <h1 className={(event.title.length > 48 ? 't-title1' : 't-display') + ' mt-1 break-words ' + (cancelled ? 'text-text-secondary line-through decoration-2' : 'text-ink')}>{typo(event.title)}</h1>
@@ -351,14 +366,35 @@ export default async function EventPage({ params }: Props) {
               <Fact
                 icon={<Ticket className="h-5 w-5" aria-hidden />}
                 term="Prix"
-                primary={<span className={price.tone === 'free' ? 'text-free' : price.tone === 'unknown' ? 'text-text-secondary' : undefined}>{price.primary}</span>}
-                secondary={price.secondary}
-              />
+                primary={soldOut ? 'Complet' : <span className={price.tone === 'free' ? 'text-free' : price.tone === 'unknown' ? 'text-text-secondary' : undefined}>{price.primary}</span>}
+                secondary={soldOut ? soldOutSeen(event.ticket, event.venue?.name, now) : price.secondary}
+              >
+                {soldOut && action.href && (
+                  <OutboundLink href={action.href} eventId={event.id} source={event.source} kind="source" className="t-small inline-flex min-h-11 items-center font-semibold text-accent hover:underline">
+                    Billetterie
+                  </OutboundLink>
+                )}
+              </Fact>
             </div>
+
+            {nextDate && (
+              <Link href={`/evenements/${nextDate.slug}`} className="mt-4 flex items-start gap-3 rounded-2xl border border-border-strong bg-surface p-4 hover:border-ink">
+                <Clock className="mt-0.5 h-5 w-5 shrink-0 text-ink" aria-hidden />
+                <span className="min-w-0">
+                  <span className="t-body block font-bold text-ink">Prochaine date près de Paris</span>
+                  <span className="t-small mt-1 block text-text-muted">
+                    {[premier(cap(formatLongDay(new Date(nextDate.startDate), now))), nextDate.timeKnown ? formatHour(new Date(nextDate.startDate)) : null, nextDate.venue?.name].filter(Boolean).join(' · ')}{' '}
+                    <span className="font-semibold text-accent">Voir</span>
+                  </span>
+                </span>
+              </Link>
+            )}
 
             {live && (
               <div className="mt-5 hidden items-center gap-3 md:flex">
-                {action.href ? (
+                {soldOut ? (
+                  <IdeasButton {...ideas} className="flex-1" />
+                ) : action.href ? (
                   <BookingButton href={action.href} label={action.label} detail={bookingDetail} eventId={event.id} source={event.source} className="flex-1" />
                 ) : (
                   <p className="t-small flex-1 text-text-muted">Pas de lien de réservation pour cette sortie.</p>
@@ -398,7 +434,7 @@ export default async function EventPage({ params }: Props) {
                 <h2 id="suivre-titre" className="t-body flex items-start gap-2 font-bold text-ink">
                   <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden />
                   {past || soldOut
-                    ? `${soldOut && !past ? 'Complet' : 'C’est passé'} : sois prévenu de la prochaine date`
+                    ? `${soldOut ? 'Complet' : 'C’est passé'} : sois prévenu de la prochaine date`
                     : `Suivre ${namesList(followTargets.map((a) => a.name))}`}
                 </h2>
                 <p className="t-small mt-1 text-text-muted">Une alerte à chaque nouvelle date à Paris, et la veille du concert.</p>
@@ -470,7 +506,7 @@ export default async function EventPage({ params }: Props) {
         <LetterBlock source="fiche" className="mx-4 mt-10" />
       </article>
 
-      {live && <BookingBar eventId={event.id} href={action.href} label={action.label} detail={bookingDetail} source={event.source} />}
+      {live && <BookingBar eventId={event.id} ideas={soldOut ? ideas : null} href={action.href} label={action.label} detail={bookingDetail} source={event.source} />}
     </>
   )
 }

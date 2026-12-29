@@ -5,7 +5,7 @@
 import 'server-only'
 import { unstable_cache } from 'next/cache'
 import { and, asc, eq, gte, inArray, isNull, sql } from 'drizzle-orm'
-import { alertSettings, db, eventArtists, eventTags, events, tags, userFollows, venues, withStatementTimeout } from '@sortir/db'
+import { alertSettings, db, eventArtists, events, userFollows, venues, withStatementTimeout } from '@sortir/db'
 import { STATEMENT_TIMEOUT_MS, withTimeout } from '@/lib/events/query'
 import { DEFAULT_ALERT_SETTINGS, type AlertSettingsValue } from '@/lib/alerts'
 import { ARTIST_KEY_MAX, artistDisplayName, artistKey, isValidArtistKey } from '@/lib/artists'
@@ -175,31 +175,6 @@ export async function safeGetEventArtists(eventId: string): Promise<Array<{ key:
   } catch (err) {
     console.error('[event artists]', err)
     return []
-  }
-}
-
-/** Sold out: the scrapers tag such events "complet" (event_tags, primary key lookup). */
-async function loadEventSoldOut(eventId: string): Promise<boolean> {
-  const rows = await withStatementTimeout(STATEMENT_TIMEOUT_MS, (tx) =>
-    tx
-      .select({ one: sql<number>`1` })
-      .from(eventTags)
-      .innerJoin(tags, eq(tags.id, eventTags.tagId))
-      .where(and(eq(eventTags.eventId, eventId), eq(tags.slug, 'complet')))
-      .limit(1)
-  )
-  return rows.length > 0
-}
-
-const cachedEventSoldOut = unstable_cache(loadEventSoldOut, ['event-sold-out-v1'], { revalidate: 3600, tags: ['events'] })
-
-/** Never throws: only changes the wording of the alerts block. */
-export async function safeEventSoldOut(eventId: string): Promise<boolean> {
-  try {
-    return await withTimeout(cachedEventSoldOut(eventId), STATEMENT_TIMEOUT_MS + 1500, 'eventSoldOut')
-  } catch (err) {
-    console.error('[event sold out]', err)
-    return false
   }
 }
 

@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { getEventBySlug, getRunEnd, type EventDetail } from '@/lib/events/detail'
+import { freshTicket, soldOutSeen } from '@/lib/events/ticket'
 import { safeGetWorkDates } from '@/lib/events/works'
 import { WORK_CATEGORIES, isGenericWorkSlug, workSlug } from '@/lib/events/works-utils'
 import { bucketNow, diversify, safeQueryEvents } from '@/lib/events/query'
 import { effectiveEnd, formatFullWhen, formatShortDay, formatTime, isLongRun, urgencyBadge } from '@/lib/paris-time'
 import { formatPrice, looksCancelled, safeUrl, sourceLabel } from '@/lib/format'
 import { followableFromTitle } from '@/lib/follows'
-import { safeEventSoldOut, safeGetEventArtists } from '@/lib/member/artists'
+import { safeGetEventArtists } from '@/lib/member/artists'
 import { absoluteUrl } from '@/lib/site'
 import type { EventQuery } from '@/lib/events/types'
 import type { EventResponse } from '@/lib/api-v1/contract'
@@ -50,6 +51,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
   const now = bucketNow()
   const past = effectiveEnd(event) < now
   const cancelled = event.status === 'cancelled' || looksCancelled(event.title, event.shortDesc)
+  const soldOut = !past && !cancelled && freshTicket(event.ticket, event.lastSeenAt, now) === 'sold_out'
   const isMusic = !!event.category && MUSIC_CATEGORIES.includes(event.category.slug)
   const start = new Date(event.startDate)
   const soon = start.getTime() - now.getTime() < 7 * 86400_000
@@ -59,6 +61,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
     excludeIds: [event.id],
     excludeTitle: event.title,
     withImage: true,
+    bookable: true,
     sort: 'relevance',
     limit: 12,
   }
@@ -67,7 +70,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
   const hasWork =
     !past && !!event.category && (WORK_CATEGORIES as readonly string[]).includes(event.category.slug) && !isGenericWorkSlug(work)
 
-  const [nearby, sameVenue, runEnd, workDates, eventArtists, soldOut] = await Promise.all([
+  const [nearby, sameVenue, runEnd, workDates, eventArtists] = await Promise.all([
     event.category && venueGeo ? safeQueryEvents({ ...similarBase, near: venueGeo }) : Promise.resolve(EMPTY),
     event.venue
       ? safeQueryEvents({ venueSlug: event.venue.slug, excludeIds: [event.id], excludeTitle: event.title, sort: 'soon', limit: 6 })
@@ -77,7 +80,6 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       : Promise.resolve(null),
     hasWork ? safeGetWorkDates(work) : Promise.resolve([]),
     safeGetEventArtists(event.id),
-    isMusic && !past ? safeEventSoldOut(event.id) : Promise.resolve(false),
   ])
 
   const similar =
@@ -131,6 +133,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       past,
       cancelled,
       soldOut,
+      soldOutSeen: soldOut ? soldOutSeen(event.ticket, event.venue?.name, now) : null,
+      linkDead: !past && event.linkDead,
       cta: cta(event),
       sourceLabel: sourceLabel(event.source),
       webUrl: absoluteUrl(`/evenements/${event.slug}`),
@@ -142,6 +146,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       .map((d) => ({
         slug: d.slug,
         startDate: d.startDate,
+        soldOut: d.ticketState === 'sold_out',
         venueName: d.venue?.name ?? null,
         venueSlug: d.venue?.slug ?? null,
         arrondissement: d.venue?.arrondissement ?? null,

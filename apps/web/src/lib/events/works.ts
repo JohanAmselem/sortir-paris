@@ -5,6 +5,7 @@ import { events, venues, categories, withStatementTimeout } from '@sortir/db'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { STATEMENT_TIMEOUT_MS, bucketNow, liveCondition, withTimeout, workMatchSql } from './query'
 import { WORK_CATEGORIES, WORK_SLUG_RE, isGenericWorkSlug, type WorkDate } from './works-utils'
+import { freshTicket, type TicketState } from './ticket'
 import { isSignatureVenue } from '@/lib/venues-signature'
 
 /** Hard cap on the dates of one work (a long run published day by day). */
@@ -16,6 +17,7 @@ export interface WorkRow extends WorkDate {
   shortDesc: string | null
   imageUrl: string | null
   qualityScore: number
+  ticketState: TicketState
   category: { slug: string; name: string } | null
   venue: {
     name: string
@@ -59,6 +61,9 @@ async function loadWork(slug: string): Promise<WorkRow[]> {
         bookingUrl: events.bookingUrl,
         sourceUrl: events.sourceUrl,
         source: events.source,
+        ticketShown: events.ticketShown,
+        ticketShownAt: events.ticketShownAt,
+        lastSeenAt: events.lastSeenAt,
         qualityScore: events.qualityScore,
         categorySlug: categories.slug,
         categoryName: categories.name,
@@ -101,6 +106,7 @@ async function loadWork(slug: string): Promise<WorkRow[]> {
     bookingUrl: r.bookingUrl,
     sourceUrl: r.sourceUrl,
     source: r.source,
+    ticketState: freshTicket({ state: r.ticketShown, seenAt: iso(r.ticketShownAt), source: null }, iso(r.lastSeenAt), now),
     qualityScore: Number(r.qualityScore ?? 0),
     category: r.categorySlug ? { slug: r.categorySlug, name: r.categoryName } : null,
     venue: r.venueSlug
@@ -120,7 +126,7 @@ async function loadWork(slug: string): Promise<WorkRow[]> {
 }
 
 // Keyed by slug only (no time in the key); refreshed every 10 min.
-const cached = unstable_cache(loadWork, ['work-dates-v1'], { revalidate: 600, tags: ['events'] })
+const cached = unstable_cache(loadWork, ['work-dates-v2'], { revalidate: 600, tags: ['events'] })
 
 /** Deduplicated within a request (metadata + page), cached 10 min. */
 export const getWorkDates = cache((slug: string) => withTimeout(cached(slug), STATEMENT_TIMEOUT_MS + 1500, 'getWorkDates'))

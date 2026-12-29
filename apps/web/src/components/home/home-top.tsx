@@ -19,10 +19,11 @@ const WHENS: Array<{ id: HomeWhen; label: string; title: string; suffix: string;
 interface Slice {
   picks: CardEvent[]
   count: number
+  picksTitle?: string
 }
 
 interface HomeTopProps {
-  initial: Pick<HomeV2Response, 'when' | 'picks' | 'count'>
+  initial: Pick<HomeV2Response, 'when' | 'picks' | 'count' | 'picksTitle'>
   /** « Lundi 23 novembre », « Du vendredi 27 au dimanche 29 novembre »… */
   dateLines: Record<HomeWhen, string>
   nowIso: string
@@ -36,10 +37,10 @@ interface HomeTopProps {
  */
 export function HomeTop({ initial, dateLines, nowIso, failed = false }: HomeTopProps) {
   const [when, setWhen] = useState<HomeWhen>(initial.when)
-  const [slice, setSlice] = useState<Slice>({ picks: initial.picks, count: initial.count })
+  const [slice, setSlice] = useState<Slice>(initial)
   const [loading, setLoading] = useState<HomeWhen | null>(null)
   const [error, setError] = useState(false)
-  const cache = useRef<Partial<Record<HomeWhen, Slice>>>({ [initial.when]: { picks: initial.picks, count: initial.count } })
+  const cache = useRef<Partial<Record<HomeWhen, Slice>>>({ [initial.when]: initial })
   const now = new Date(nowIso)
   const current = WHENS.find((w) => w.id === when) ?? WHENS[0]
 
@@ -57,7 +58,7 @@ export function HomeTop({ initial, dateLines, nowIso, failed = false }: HomeTopP
       const res = await fetch(`/api/v2/home?when=${id}`)
       if (!res.ok) throw new Error(String(res.status))
       const body = (await res.json()) as HomeV2Response
-      const next = { picks: body.picks, count: body.count }
+      const next = { picks: body.picks, count: body.count, picksTitle: body.picksTitle }
       cache.current[id] = next
       setWhen(id)
       setSlice(next)
@@ -114,7 +115,7 @@ export function HomeTop({ initial, dateLines, nowIso, failed = false }: HomeTopP
       </section>
 
       <section aria-labelledby="choix-titre" className="px-4 pt-8">
-        <SectionHeader id="choix-titre" title="Notre choix" href={current.href} linkLabel={`Tout ${current.suffix}`} />
+        <SectionHeader id="choix-titre" title={slice.picksTitle ?? 'Notre choix'} href={current.href} linkLabel={`Tout ${current.suffix}`} />
         {slice.picks.length === 0 ? (
           !(failed && when === initial.when) && (
             <p className="t-body mt-4 text-text-secondary">

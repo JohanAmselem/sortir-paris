@@ -24,8 +24,8 @@ export async function GET() {
   const user = await getSessionUser()
   try {
     const [best, fresh, swiped, today] = await Promise.all([
-      safeQueryEvents({ when: 'month', withImage: true, sort: 'relevance', limit: 100 }),
-      safeQueryEvents({ when: 'week', withImage: true, sort: 'random', limit: 60 }),
+      safeQueryEvents({ when: 'month', withImage: true, bookable: true, sort: 'relevance', limit: 100 }),
+      safeQueryEvents({ when: 'week', withImage: true, bookable: true, sort: 'random', limit: 60 }),
       user ? getSwipedIds(user.id) : Promise.resolve([] as string[]),
       user ? swipesToday(user.id) : Promise.resolve(0),
     ])

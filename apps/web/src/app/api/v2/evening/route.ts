@@ -25,6 +25,7 @@ export async function GET(request: NextRequest) {
       when,
       oneOffOnly: true,
       excludeOngoing: true,
+      bookable: true,
       excludeCategories: ['cinema', 'expos'],
       sort: 'relevance',
       limit: 100,

@@ -93,7 +93,7 @@ export default async function HomePage() {
     <div className="pb-6">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
 
-      <HomeTop initial={{ when: home.when, picks: home.picks, count: home.count }} dateLines={dateLines(now)} nowIso={now.toISOString()} failed={failed} />
+      <HomeTop initial={{ when: home.when, picks: home.picks, count: home.count, picksTitle: home.picksTitle }} dateLines={dateLines(now)} nowIso={now.toISOString()} failed={failed} />
       {failed && <DataUnavailable className="mx-4 mt-6" />}
 
       <ForYou />

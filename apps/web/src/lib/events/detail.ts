@@ -5,6 +5,7 @@ import { events, venues, categories, withStatementTimeout } from '@sortir/db'
 import { and, eq, sql } from 'drizzle-orm'
 import { STATEMENT_TIMEOUT_MS, withTimeout } from './query'
 import { plainText } from '@/lib/plain-text'
+import { LINK_DEAD_AFTER, type TicketInfo } from './ticket'
 
 export interface EventDetail {
   id: string
@@ -28,6 +29,11 @@ export interface EventDetail {
   saveCount: number
   attendanceCount: number
   updatedAt: string
+  /** Ce que dit la billetterie, périmé au bout de quelques jours (lib/events/ticket.ts). */
+  ticket: TicketInfo
+  /** Le lien de billetterie n'a pas répondu à deux contrôles espacés. */
+  linkDead: boolean
+  lastSeenAt: string | null
   category: { slug: string; name: string; icon: string | null } | null
   venue: {
     id: string
@@ -87,6 +93,9 @@ async function load(slug: string): Promise<EventDetail | null> {
     saveCount: e.saveCount,
     attendanceCount: e.attendanceCount,
     updatedAt: iso(e.updatedAt)!,
+    ticket: { state: e.ticketShown, seenAt: iso(e.ticketShownAt), source: e.ticketShownSource },
+    linkDead: e.linkFailures >= LINK_DEAD_AFTER,
+    lastSeenAt: iso(e.lastSeenAt),
     category: c ? { slug: c.slug, name: c.name, icon: c.icon } : null,
     venue: v
       ? {
@@ -105,7 +114,7 @@ async function load(slug: string): Promise<EventDetail | null> {
   }
 }
 
-const cached = unstable_cache(load, ['event-detail-v2'], { revalidate: 1800, tags: ['events'] })
+const cached = unstable_cache(load, ['event-detail-v3'], { revalidate: 1800, tags: ['events'] })
 
 /**
  * Exhibitions published as one row per opening day (9h–19h): the end of the run

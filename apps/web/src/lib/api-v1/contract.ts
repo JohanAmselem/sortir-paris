@@ -109,6 +109,10 @@ export interface EventDetailV1 {
   past: boolean
   cancelled: boolean
   soldOut: boolean
+  /** Qui l'a dit et quand : « Vu le 28 décembre à 15 h 58 sur le site de La Cigale ». */
+  soldOutSeen?: string | null
+  /** Le lien de billetterie ne répond plus : « séance à vérifier ». */
+  linkDead?: boolean
   /** Bouton principal : billetterie ou infos, null si aucun lien sûr. */
   cta: { url: string; label: string } | null
   /** Source lisible (« Ticketmaster », « Paris.fr »…). */
@@ -122,7 +126,7 @@ export interface EventResponse {
   /** Artistes à suivre pour les alertes (concerts, festivals, soirées). */
   artists: Array<{ key: string; name: string }>
   /** Autres dates de la même œuvre (théâtre, spectacles…). */
-  otherDates: Array<{ slug: string; startDate: string; venueName: string | null; venueSlug: string | null; arrondissement: string | null }>
+  otherDates: Array<{ slug: string; startDate: string; soldOut?: boolean; venueName: string | null; venueSlug: string | null; arrondissement: string | null }>
   workSlug: string | null
   sameVenue: CardEvent[]
   similar: CardEvent[]

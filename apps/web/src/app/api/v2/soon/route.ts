@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   const lng = Number(request.nextUrl.searchParams.get('lng'))
   if (!(lat > 48.5 && lat < 49.2 && lng > 1.9 && lng < 2.9)) return errors.badRequest('Position hors de Paris et sa banlieue.')
   try {
-    const base = { when: 'next3h', near: { lat, lng, radiusKm: 5 }, oneOffOnly: true, excludeOngoing: true, sort: 'distance', limit: 60 } as const
+    const base = { when: 'next3h', near: { lat, lng, radiusKm: 5 }, oneOffOnly: true, excludeOngoing: true, bookable: true, sort: 'distance', limit: 60 } as const
     // Les séances de cinéma ne viennent que compléter : seules, elles prenaient toute la place.
     const [outings, films] = await Promise.all([queryEvents({ ...base, excludeCategories: ['cinema'] }), queryEvents({ ...base, categories: ['cinema'] })])
     const now = Date.now()

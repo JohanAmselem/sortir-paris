@@ -33,6 +33,8 @@ export const cardColumns = {
   priceMax: events.priceMax,
   priceStatus: events.priceStatus,
   isFree: events.isFree,
+  ticketShown: events.ticketShown,
+  ticketShownAt: events.ticketShownAt,
   saveCount: events.saveCount,
   qualityScore: events.qualityScore,
   categorySlug: categories.slug,

@@ -31,14 +31,14 @@ export async function GET() {
   try {
     const now = bucketNow()
     const days = weekendDays(now)
-    const signatureBase = { signatureOnly: true, withImage: true, oneOffOnly: true, excludeCategories: ['cinema'], limit: 24 }
+    const signatureBase = { signatureOnly: true, withImage: true, bookable: true, oneOffOnly: true, excludeCategories: ['cinema'], limit: 24 }
     const [discover, tonight, weekendPages, expos, lastChance, free, bigTonight] = await Promise.all([
       recommend({ when: 'tonight' }, 4),
-      safeQueryEvents({ when: 'tonight', withImage: true, oneOffOnly: true, excludeCategories: ['cinema'], limit: 24 }),
+      safeQueryEvents({ when: 'tonight', withImage: true, bookable: true, oneOffOnly: true, excludeCategories: ['cinema'], limit: 24 }),
       Promise.all(days.map((d) => safeQueryEvents({ when: d.iso, oneOffOnly: true, limit: 10 }))),
-      safeQueryEvents({ categories: ['expos'], when: 'month', runsEndingWithinDays: 400, withImage: true, limit: 16 }),
-      safeQueryEvents({ runsEndingWithinDays: 7, withImage: true, sort: 'ending', limit: 10 }),
-      safeQueryEvents({ free: true, when: 'week', withImage: true, oneOffOnly: true, limit: 12 }),
+      safeQueryEvents({ categories: ['expos'], when: 'month', runsEndingWithinDays: 400, withImage: true, bookable: true, limit: 16 }),
+      safeQueryEvents({ runsEndingWithinDays: 7, withImage: true, bookable: true, sort: 'ending', limit: 10 }),
+      safeQueryEvents({ free: true, when: 'week', withImage: true, bookable: true, oneOffOnly: true, limit: 12 }),
       safeQueryEvents({ ...signatureBase, when: 'tonight' }),
     ])
     const bigTonightPicks = diversify(bigTonight.events, 8)

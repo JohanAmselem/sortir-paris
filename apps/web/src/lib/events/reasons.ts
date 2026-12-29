@@ -15,7 +15,7 @@ export function pickReason(e: CardEvent, now: Date = new Date()): string | null 
   const ms = start - now.getTime()
   if (e.timeKnown && ms > 0 && ms <= 2 * HOUR) {
     const min = Math.round(ms / 60_000)
-    return min < 60 ? `Dans ${min} min` : `Dans ${Math.round(min / 60)} h`
+    return min < 60 ? `Commence dans ${min} min` : `Commence dans ${Math.round(min / 60)} h`
   }
   if (isLongRun(e) && e.endDate) {
     const left = new Date(e.endDate).getTime() - now.getTime()

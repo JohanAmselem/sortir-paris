@@ -26,6 +26,19 @@ beforeEach(() => {
   nextRows.length = 0
 })
 
+describe('sélections : rien de commencé, de complet, ni de billetterie morte', () => {
+  it('écarte ces sorties seulement quand on le demande', async () => {
+    await queryEvents({ when: 'tonight', limit: 5, bookable: true, notStarted: true, q: 'choix-a' })
+    expect(logged[0]).toMatch(/not \("events"\."ticket_shown" = 'sold_out' and coalesce\("events"\."ticket_shown_at", '-infinity'\) > /)
+    expect(logged[0]).toContain('"events"."link_failures" < ')
+    expect(logged[0]).toMatch(/"events"\."start_date" > \$\d+::timestamptz/)
+    logged.length = 0
+    await queryEvents({ when: 'tonight', limit: 5, q: 'choix-b' })
+    expect(logged[0]).not.toMatch(/not \("events"\."ticket_shown"/)
+    expect(logged[0]).not.toContain('"events"."link_failures"')
+  })
+})
+
 describe('film grouping', () => {
   it('groups séances per film in general listings, in one query + one count', async () => {
     await queryEvents({ when: 'tonight', limit: 5, q: 'grouping-a' })
@@ -65,7 +78,7 @@ describe('film grouping', () => {
 describe('toCard', () => {
   const base = {
     id: 'a', slug: 's', title: 'Digger', shortDesc: null, imageUrl: null, startDate: new Date('2026-10-09T18:00:00Z'), endDate: null,
-    timeKnown: true, priceMin: 0, priceMax: 0, priceStatus: 'unknown', isFree: false, saveCount: 0, qualityScore: 0,
+    timeKnown: true, priceMin: 0, priceMax: 0, priceStatus: 'unknown', isFree: false, ticketShown: 'unknown', ticketShownAt: null, saveCount: 0, qualityScore: 0,
     categorySlug: 'cinema', categoryName: 'Cinéma', categoryIcon: null, venueName: 'MK2', venueSlug: 'mk2', venueArr: null,
     venueCity: 'Montreuil', venueZip: '93100', venueLat: null, venueLng: null,
   }
@@ -105,7 +118,7 @@ describe('lot 4A SQL', () => {
   it('marks signature venues on cards', () => {
     const row = {
       id: 'a', slug: 's', title: 'X', shortDesc: null, imageUrl: null, startDate: new Date(), endDate: null, timeKnown: true,
-      priceMin: 0, priceMax: 0, priceStatus: 'unknown', isFree: false, saveCount: 0, qualityScore: 0, categorySlug: null,
+      priceMin: 0, priceMax: 0, priceStatus: 'unknown', isFree: false, ticketShown: 'unknown', ticketShownAt: null, saveCount: 0, qualityScore: 0, categorySlug: null,
       categoryName: null, categoryIcon: null, venueName: 'Philharmonie de Paris', venueSlug: 'philharmonie', venueArr: '19e',
       venueCity: 'Paris', venueZip: '75019', venueLat: null, venueLng: null,
     }

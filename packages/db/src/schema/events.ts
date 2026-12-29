@@ -57,6 +57,13 @@ export const events = pgTable(
     canonicalEventId: uuid('canonical_event_id'),
     // Ticket sales opening (Ticketmaster sales.public.startDateTime), see sql/0010
     onSaleAt: timestamp('on_sale_at', { withTimezone: true }),
+    // Ticket state retained for the displayed card, all its sources compared (sql/0017). Raw reads
+    // (ticket_state, ticket_checked_at) stay in the scrapers.
+    ticketShown: text('ticket_shown', { enum: ['sold_out', 'on_sale', 'unknown'] }).default('unknown').notNull(),
+    ticketShownAt: timestamp('ticket_shown_at', { withTimezone: true }),
+    ticketShownSource: text('ticket_shown_source'),
+    // Daily check of the booking link of the events we recommend (sql/0017).
+    linkFailures: smallint('link_failures').default(0).notNull(),
 
     // Denormalized counters
     saveCount: integer('save_count').default(0).notNull(),

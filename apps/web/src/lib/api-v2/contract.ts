@@ -28,6 +28,8 @@ export interface HomeV2Response {
   count: number
   /** Notre choix : 3 à 5 sorties fortes, chacune avec sa raison (`reason`). */
   picks: CardEvent[]
+  /** « Notre choix », ou « Ce soir et demain » quand la soirée est trop avancée. */
+  picksTitle?: string
   envies: EnvieTile[]
   weekend: CardEvent[]
   /** Les grosses dates : grandes salles, des semaines aux mois à venir, triées par date. */

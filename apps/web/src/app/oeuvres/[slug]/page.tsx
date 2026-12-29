@@ -1,3 +1,4 @@
+import { schemaAvailability } from '@/lib/events/ticket'
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -104,7 +105,7 @@ function eventsJsonLd(title: string, slug: string, rows: WorkRow[], image: strin
               '@type': 'Offer',
               price: price.tone === 'free' ? '0' : (Math.min(r.priceMin || r.priceMax, r.priceMax || r.priceMin) / 100).toFixed(2),
               priceCurrency: 'EUR',
-              availability: 'https://schema.org/InStock',
+              ...schemaAvailability(r.ticketState),
               ...(href ? { url: href } : {}),
             },
           }

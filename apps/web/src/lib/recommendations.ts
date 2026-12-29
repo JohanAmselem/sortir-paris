@@ -368,7 +368,7 @@ export async function getPersonalPicks(opts: {
   excludeIds?: string[]
 }): Promise<PersonalPicks> {
   const limit = opts.limit ?? 5
-  const base: EventQuery = { when: opts.when ?? 'week', withImage: true }
+  const base: EventQuery = { when: opts.when ?? 'week', withImage: true, bookable: true }
   const plan = await getPersonalQuery(opts.userId, { ...opts.signals, excludeIds: [...(opts.signals?.excludeIds ?? []), ...(opts.excludeIds ?? [])] }, base)
   const mainQuery: EventQuery = { ...plan.query }
   delete mainQuery.excludeIds

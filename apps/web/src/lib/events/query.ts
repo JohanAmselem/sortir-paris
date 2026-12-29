@@ -16,6 +16,8 @@ import { hdImageUrl } from '@/lib/images'
 import { plainText } from '@/lib/plain-text'
 import { GENRE_BY_SLUG, MUSIC_CATEGORIES } from '@/lib/tastes'
 
+import { LINK_DEAD_AFTER, TICKET_MAX_AGE_DAYS, freshTicket, type TicketState } from './ticket'
+
 export { foldText }
 import type { CardEvent, EventPage, EventQuery } from './types'
 
@@ -216,6 +218,8 @@ const cardColumns = {
   priceMax: events.priceMax,
   priceStatus: events.priceStatus,
   isFree: events.isFree,
+  ticketShown: events.ticketShown,
+  ticketShownAt: events.ticketShownAt,
   saveCount: events.saveCount,
   qualityScore: events.qualityScore,
   categorySlug: categories.slug,
@@ -268,6 +272,8 @@ export function toCard(r: CardRow): CardEvent {
       : null,
     distanceKm: r.distanceKm == null ? null : Math.round(Number(r.distanceKm) * 10) / 10,
     ...(r.isNew === true ? { isNew: true } : {}),
+    // Un film garde ses autres séances : seule une sortie simple peut être « complète ».
+    ...(!(Number(r.filmN ?? 0) > 1) && freshTicket({ state: (r.ticketShown as TicketState) ?? 'unknown', seenAt: iso(r.ticketShownAt), source: null }, null, bucketNow()) === 'sold_out' ? { soldOut: true } : {}),
     film:
       r.filmN != null && Number(r.filmN) > 1
         ? {
@@ -333,6 +339,11 @@ export function buildConditions(
   }
   if (query.oneOffOnly) conds.push(sql`not ${isLongRunSql}`)
   if (query.runsOnly) conds.push(isLongRunSql)
+  if (query.notStarted) conds.push(sql`${events.startDate} > ${ts(now)}`)
+  if (query.bookable) {
+    conds.push(sql`not (${events.ticketShown} = 'sold_out' and coalesce(${events.ticketShownAt}, '-infinity') > ${ts(new Date(now.getTime() - TICKET_MAX_AGE_DAYS * 86400_000))})`)
+    conds.push(sql`${events.linkFailures} < ${LINK_DEAD_AFTER}`)
+  }
   const startRef = window?.start ?? now
   // Les agendas ouverts redatent une exposition au jour même : elle est « en cours », pas une
   // sortie du jour. Pareil sans horaire connu. Une pièce avec une heure reste au jour de sa prochaine séance.
@@ -533,7 +544,7 @@ export function withTimeout<T>(promise: Promise<T>, ms = 8000, label = 'query'):
 // Keyed by the query only: entries are refreshed in the background every 5 min and
 // the previous result keeps being served while (or if) the refresh fails.
 // 15 min: the catalogue changes twice a day (scrapes); each refresh is a database query.
-const cachedQuery = unstable_cache(runQuery, ['events-query-v7'], { revalidate: 900, tags: ['events'] })
+const cachedQuery = unstable_cache(runQuery, ['events-query-v8'], { revalidate: 900, tags: ['events'] })
 
 /** Cached, time-bucketed event query. Geolocated queries are rounded to ~100 m for cache hits. */
 export function queryEvents(query: EventQuery): Promise<EventPage> {

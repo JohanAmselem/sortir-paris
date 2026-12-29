@@ -49,7 +49,7 @@ const YEAR_KEYS = /^(cat:(concerts|festivals|spectacles|theatre|danse|expos|spor
 
 export async function loadLetterPools(keys: string[], now: Date): Promise<{ pools: LetterPools; failed: string[] }> {
   const w = letterWindows(now)
-  const fresh: EventQuery = { seenWithinDays: FRESH_DAYS, sort: 'relevance' }
+  const fresh: EventQuery = { seenWithinDays: FRESH_DAYS, bookable: true, sort: 'relevance' }
   const week = await loadPool(keys, { ...fresh, when: w.week, excludeOngoing: false, withImage: true, limit: 100 }, queryEventsNow)
   const month = await loadPool(keys, { ...fresh, when: w.month, excludeOngoing: true, limit: 60 }, queryEventsNow)
   const year = await loadPool(keys.filter((k) => YEAR_KEYS.test(k)), { ...fresh, when: w.year, excludeOngoing: true, signatureOnly: true, limit: 40 }, queryEventsNow)

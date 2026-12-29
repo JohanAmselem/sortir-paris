@@ -40,6 +40,8 @@ export interface CardEvent {
   reason?: string | null
   /** Added to the catalogue within the last 7 days ("Nouvelle date"). */
   isNew?: boolean
+  /** Sold out according to the ticket office, read within the last days (lib/events/ticket.ts). */
+  soldOut?: boolean
 }
 
 export type SortKey = 'relevance' | 'soon' | 'popular' | 'distance' | 'ending' | 'random'
@@ -82,6 +84,10 @@ export interface EventQuery {
   runsEndingWithinDays?: number | null
   /** Only one-off events (no exhibitions / long runs). */
   oneOffOnly?: boolean
+  /** Only what has not started yet (« Notre choix »). */
+  notStarted?: boolean
+  /** What we may recommend: not sold out, booking link not dead. Lists keep showing everything. */
+  bookable?: boolean
   /** Only long runs (exhibitions, seasons) — the agenda shows them apart. */
   runsOnly?: boolean
   /** Only what starts in the window (or from now): the agenda's day list, runs included. */

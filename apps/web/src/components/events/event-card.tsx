@@ -95,6 +95,7 @@ export function DateBox({ date, now, className }: { date: Date; now: Date; class
 }
 
 function PriceLine({ event, className }: { event: CardEvent; className?: string }) {
+  if (event.soldOut) return <span className={cn('t-small font-semibold text-text-secondary', className)}>Complet</span>
   const price = cardPrice(event)
   // Prix inconnu : rien, plutôt que la même phrase à chaque ligne.
   if (price.tone === 'unknown') return null
@@ -145,7 +146,7 @@ export function EventCard({ event, variant = 'row', className, priority, now = n
             </Link>
           </h3>
           <p className="t-small mt-2 line-clamp-1 text-ink-soft">
-            {[where, price.tone === 'unknown' ? null : price.label].filter(Boolean).join(' · ')}
+            {[where, event.soldOut ? 'Complet' : price.tone === 'unknown' ? null : price.label].filter(Boolean).join(' · ')}
           </p>
           {event.reason && (
             <p className="t-small mt-2.5 inline-flex rounded-full bg-ink/15 px-2.5 py-1 font-semibold text-ink backdrop-blur-md">{event.reason}</p>

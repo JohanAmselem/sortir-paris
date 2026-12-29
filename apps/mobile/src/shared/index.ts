@@ -53,6 +53,8 @@ export {
 export type { Tastes, Budget } from '../../../web/src/lib/tastes'
 export { buildEventParams } from '../../../web/src/lib/events/params'
 export { containsBlockedWords, BLOCKED_REVIEW_MESSAGE } from '../../../web/src/lib/review-moderation'
+export { agendaState, countLabel, understoodChips } from '../../../web/src/lib/agenda-view'
+export { eventShareText } from '../../../web/src/lib/share-text'
 export type { EventQuery } from '../../../web/src/lib/events/types'
 export type * from '../../../web/src/lib/api-v1/contract'
 export type * from '../../../web/src/lib/api-v2/contract'

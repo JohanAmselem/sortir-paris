@@ -45,6 +45,8 @@ function placeOf(event: CardEvent): string | null {
 
 /** Prix des cartes : rien quand on ne le connaît pas (la fiche le dit). */
 function priceOf(event: CardEvent): { label: string; free: boolean } | null {
+  // « Complet » à la place du prix, comme sur le site.
+  if (event.soldOut) return { label: 'Complet', free: false }
   const p = formatPrice(event)
   if (p.tone === 'unknown') return null
   return { label: p.label, free: p.tone === 'free' }

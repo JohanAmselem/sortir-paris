@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router, useLocalSearchParams } from 'expo-router'
 import { ArrowRight, CalendarDays, CalendarPlus, Check, ChevronLeft, MapPin, Share2, Ticket, UsersRound } from 'lucide-react-native'
-import { formatCountdown, formatShortDay, formatTime, isLongRun, type CardEvent } from '@/shared'
+import { formatCountdown, formatShortDay, formatTime, isLongRun, parisISODate, eventShareText, type CardEvent } from '@/shared'
 import { countView, useAttendance, useCreateInvite, useEvent, useNewServer, useToggleAttend } from '@/lib/queries'
 import { useSession } from '@/lib/auth'
 import { errorMessage, RedirectSignal } from '@/lib/api'
@@ -143,7 +143,12 @@ export default function EventScreen() {
   const whenSecondary = [ev.when.secondary, countdown].filter(Boolean).join(' · ') || null
   const priceKnown = ev.price.tone !== 'unknown'
   const priceShort = ev.price.tone === 'paid' ? ev.price.label.replace(/^(\d+) – (\d+ €)$/, 'dès $1 €').replace(/^Dès/, 'dès') : ev.price.tone === 'free' ? 'gratuit' : null
+  const soldOut = ev.soldOut && !ev.past
   const showCta = !!ev.cta && !ev.past
+  // Complet : le bouton mène ailleurs ce jour-là, la billetterie reste à côté du prix.
+  const dayKey = parisISODate(start < now ? now : start)
+  const tonight = parisISODate(start) === parisISODate(now)
+  const nextOpen = soldOut ? data.otherDates.find((d) => !d.soldOut && new Date(d.startDate) > now) : undefined
 
   const onAttend = () => {
     if (!session) return router.push({ pathname: '/connexion', params: { raison: 'jyvais' } })
@@ -185,6 +190,11 @@ export default function EventScreen() {
           </T>
 
           {ev.cancelled ? <View style={styles.notice}><Notice text="Annulé ou reporté d’après l’organisateur : vérifie avant de te déplacer." tone="error" /></View> : null}
+          {ev.linkDead && !ev.past && !ev.cancelled ? (
+            <View style={styles.notice}>
+              <Notice text="Séance à vérifier : la page de réservation ne répond plus. Regarde auprès du lieu avant de te déplacer." tone="warning" />
+            </View>
+          ) : null}
           {ev.past && !ev.cancelled ? <View style={styles.notice}><Notice text="Cette sortie est terminée." tone="warning" /></View> : null}
 
           <View style={styles.facts}>
@@ -208,9 +218,19 @@ export default function EventScreen() {
             ) : null}
             <Fact
               icon={<Ticket size={20} color={colors.text2} />}
-              primary={priceKnown ? ev.price.label : 'Prix sur la billetterie'}
-              secondary={ev.soldOut && !ev.past ? 'Complet d’après la billetterie' : priceKnown && ev.price.tone !== 'free' ? 'Selon la billetterie' : null}
+              primary={soldOut ? 'Complet' : priceKnown ? ev.price.label : 'Prix sur la billetterie'}
+              secondary={soldOut ? (ev.soldOutSeen ?? 'D’après la billetterie') : priceKnown && ev.price.tone !== 'free' ? 'Selon la billetterie' : null}
+              action={soldOut && ev.cta ? 'Billetterie' : undefined}
+              onAction={() => void openBooking(ev.cta!.url, ev.sourceLabel)}
             />
+            {nextOpen ? (
+              <Fact
+                icon={<CalendarDays size={20} color={colors.text2} />}
+                primary="Prochaine date près de Paris"
+                secondary={[`${formatShortDay(new Date(nextOpen.startDate))} · ${formatTime(new Date(nextOpen.startDate))}`, nextOpen.venueName].filter(Boolean).join(' · ')}
+                onPress={() => router.push({ pathname: '/evenements/[slug]', params: { slug: nextOpen.slug } })}
+              />
+            ) : null}
           </View>
 
           {!ev.past ? (
@@ -268,6 +288,7 @@ export default function EventScreen() {
                 <Pressable key={d.slug} accessibilityRole="link" onPress={() => router.push({ pathname: '/evenements/[slug]', params: { slug: d.slug } })} style={styles.dateRow}>
                   <Text style={styles.dateDay}>
                     {formatShortDay(new Date(d.startDate))} · {formatTime(new Date(d.startDate))}
+                    {d.soldOut ? ' · complet' : ''}
                   </Text>
                   <Text style={styles.dateVenue} numberOfLines={1}>
                     {[d.venueName, d.arrondissement].filter(Boolean).join(' · ')}
@@ -295,7 +316,7 @@ export default function EventScreen() {
               <CalendarPlus size={19} color={colors.white} />
             </IconButton>
           ) : null}
-          <IconButton label="Partager" onImage onPress={() => void shareLink(ev.title, ev.webUrl)}>
+          <IconButton label="Partager" onImage onPress={() => void shareLink(eventShareText(ev), ev.webUrl)}>
             <Share2 size={19} color={colors.white} />
           </IconButton>
         </View>
@@ -303,7 +324,14 @@ export default function EventScreen() {
 
       <View style={[styles.ctaBar, { paddingBottom: insets.bottom + 10 }]}>
         <SaveButton event={card} size={20} style={styles.ctaSave} />
-        {showCta ? (
+        {soldOut ? (
+          <Button
+            label={tonight ? 'D’autres idées ce soir' : 'D’autres idées ce jour-là'}
+            trailing={<ArrowRight size={18} color={colors.white} />}
+            onPress={() => router.navigate({ pathname: '/agenda', params: { p: `when=${tonight ? 'tonight' : dayKey}`, t: String(Date.now()) } })}
+            style={{ flex: 1 }}
+          />
+        ) : showCta ? (
           <Button
             label={ev.cta!.label === 'Réserver' || /billet/i.test(ev.cta!.label) ? 'Réserver' : ev.cta!.label}
             trailing={

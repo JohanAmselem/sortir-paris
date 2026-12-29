@@ -67,15 +67,21 @@ export const useHomeV2 = (when: HomeWhen, coords: { lat: number; lng: number } |
 export function useAgenda(params: string) {
   return useInfiniteQuery({
     queryKey: ['agenda', params],
-    initialPageParam: { cursor: null as string | null, offset: 0 },
+    initialPageParam: { cursor: null as string | null, offset: 0, q: undefined as string | undefined },
     queryFn: ({ pageParam }) => {
       const sp = new URLSearchParams(params)
+      // L'appli sait dire « Résultats pour « concert » » : le serveur peut corriger et proposer.
+      sp.set('explain', '1')
+      if (pageParam.q) sp.set('q', pageParam.q)
       if (pageParam.cursor) sp.set('cursor', pageParam.cursor)
       if (pageParam.offset) sp.set('offset', String(pageParam.offset))
       return api<AgendaResponse>(`/api/v2/agenda?${sp.toString()}`, { timeoutMs: 20_000 })
     },
-    getNextPageParam: (last) =>
-      last.nextCursor ? { cursor: last.nextCursor, offset: 0 } : last.nextOffset != null ? { cursor: null, offset: last.nextOffset } : undefined,
+    getNextPageParam: (last, pages) => {
+      // Un mot corrigé sur la première page le reste sur les suivantes.
+      const q = pages[0]?.understood.corrected?.q
+      return last.nextCursor ? { cursor: last.nextCursor, offset: 0, q } : last.nextOffset != null ? { cursor: null, offset: last.nextOffset, q } : undefined
+    },
     placeholderData: keepPreviousData,
   })
 }

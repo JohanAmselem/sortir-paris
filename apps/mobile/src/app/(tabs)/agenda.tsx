@@ -15,7 +15,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useQuery } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
 import { ChevronDown, Clapperboard, LocateFixed, Search, SlidersHorizontal, X } from 'lucide-react-native'
-import { ARRONDISSEMENTS, CATEGORIES, CATEGORY_BY_SLUG, formatLongDay, formatMonthLong, formatShortDay, isLongRun, parisISODate, type AgendaResponse, type CardEvent } from '@/shared'
+import { ARRONDISSEMENTS, CATEGORIES, CATEGORY_BY_SLUG, agendaState, countLabel, understoodChips, formatLongDay, formatMonthLong, formatShortDay, isLongRun, parisISODate, type AgendaResponse, type CardEvent } from '@/shared'
 import { api, errorMessage } from '@/lib/api'
 import { useAgenda } from '@/lib/queries'
 import { locate, locateMessage, type Coords } from '@/lib/location'
@@ -32,7 +32,8 @@ interface Filters {
   q: string
   when: string | null
   cats: string[]
-  price: 'free' | '20' | '50' | null
+  /** 'free', ou le prix maximum en euros (« 20 »). */
+  price: string | null
   arr: string[]
   zone: 'paris' | 'banlieue' | null
   near: Coords | null
@@ -42,9 +43,13 @@ interface Filters {
   raw: boolean
   /** Liste « déjà à l'affiche » (expos, saisons) au lieu de la liste par date. */
   affiche: boolean
+  /** Critères lus dans une phrase, sans bouton à eux : heure, station, genre… (mêmes noms que l'adresse du site). */
+  extra: Partial<Record<(typeof EXTRA)[number], string>>
 }
 
-const EMPTY: Filters = { q: '', when: null, cats: [], price: null, arr: [], zone: null, near: null, family: false, raw: false, affiche: false }
+const EXTRA = ['hour', 'pres', 'topic', 'genre'] as const
+
+const EMPTY: Filters = { q: '', when: null, cats: [], price: null, arr: [], zone: null, near: null, family: false, raw: false, affiche: false, extra: {} }
 
 function fromParams(p: string | undefined): Filters {
   const sp = new URLSearchParams(p ?? '')
@@ -54,11 +59,12 @@ function fromParams(p: string | undefined): Filters {
     q: sp.get('q') ?? '',
     when: sp.get('when'),
     cats: csv('cat'),
-    price: sp.get('free') === '1' ? 'free' : sp.get('max') === '20' ? '20' : sp.get('max') === '50' ? '50' : null,
+    price: sp.get('free') === '1' ? 'free' : /^\d{1,3}$/.test(sp.get('max') ?? '') ? sp.get('max') : null,
     arr: csv('arr'),
     zone: sp.get('zone') === 'paris' || sp.get('zone') === 'banlieue' ? (sp.get('zone') as 'paris' | 'banlieue') : null,
     family: csv('mood').includes('en-famille'),
     affiche: sp.get('affiche') === '1',
+    extra: Object.fromEntries(EXTRA.map((k) => [k, sp.get(k)]).filter(([, v]) => v)),
   }
 }
 
@@ -78,6 +84,7 @@ function toParams(f: Filters, opts: { noCinema: boolean }): string {
     sp.set('lat', f.near.lat.toFixed(4))
     sp.set('lng', f.near.lng.toFixed(4))
   }
+  for (const k of EXTRA) if (f.extra[k]) sp.set(k, f.extra[k])
   if (f.raw) sp.set('raw', '1')
   if (f.affiche) sp.set('affiche', '1')
   return sp.toString()
@@ -117,7 +124,7 @@ export function groupByDay(events: CardEvent[], dayCounts: Map<string, number>, 
   return sections
 }
 
-const PRICE_LABEL: Record<NonNullable<Filters['price']>, string> = { free: 'Gratuit', '20': 'Moins de 20 €', '50': 'Moins de 50 €' }
+const PRICE_LABEL: Record<'free' | '20' | '50', string> = { free: 'Gratuit', '20': 'Moins de 20 €', '50': 'Moins de 50 €' }
 const DAY_LETTERS = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam']
 
 const QUICK: Array<{ key: string; label: string }> = [
@@ -191,13 +198,18 @@ export default function Agenda() {
 
   // Date lue dans le texte (« Angèle en mars ») : le texte cherché est alors le reste.
   const dateFromText = !f.when && !f.raw && understood?.when ? understood.when : null
-  const textQ = dateFromText ? (understood?.text ?? '') : f.q
+  // Ce qui a été lu dans la phrase, devenu de vrais filtres : chaque étiquette et chaque compteur part de là.
+  const state = f.q.trim() && !f.raw && understood && !list.isPlaceholderData ? agendaState(new URLSearchParams(listParams), understood) : null
+  const read = state ? { ...fromParams(state.toString()), near: f.near } : f
+  const textQ = read.q
+  const chips = state && understood ? understoodChips(understood, state, f.q) : []
+  const said = chips.some((c) => c.key !== 'q')
   // Mois (toujours) et jours du mois choisi : mêmes filtres, sans la date.
   const month = monthOf(f.when) ?? monthOf(dateFromText)
   const counts = useQuery({
-    queryKey: ['agenda-counts', toParams({ ...f, q: textQ, when: null, affiche: false }, { noCinema }), month],
+    queryKey: ['agenda-counts', toParams({ ...read, when: null, affiche: false }, { noCinema }), month],
     queryFn: () => {
-      const sp = new URLSearchParams(toParams({ ...f, q: textQ, when: month, affiche: false }, { noCinema }))
+      const sp = new URLSearchParams(toParams({ ...read, when: month, affiche: false }, { noCinema }))
       sp.set('limit', '1')
       return api<AgendaResponse>(`/api/v2/agenda?${sp.toString()}`, { timeoutMs: 20_000 })
     },
@@ -210,6 +222,9 @@ export default function Agenda() {
   const events = useMemo(() => (list.data?.pages ?? []).flatMap((p) => p.events), [list.data])
   const ongoing = first?.ongoing ?? []
   const hasOngoing = ongoing.length > 0
+  // Le soir du concert, la sortie est « en cours » : on la montre, au lieu de dire « rien ».
+  const ongoingTotal = first?.ongoingTotal ?? ongoing.length
+  const onlyOngoing = first?.total === 0 && hasOngoing
   // Près de moi : triées par distance, donc une seule section.
   const sections = useMemo(() => {
     if (!events.length) return []
@@ -226,7 +241,7 @@ export default function Agenda() {
     Haptics.selectionAsync().catch(() => {})
     // Une date choisie à la main remplace celle lue dans le texte.
     if (dateFromText) setText(textQ)
-    setF((x) => ({ ...x, when, q: dateFromText ? textQ : x.q }))
+    setF((x) => (dateFromText ? { ...read, when } : { ...x, when }))
   }
   const toggleNear = async () => {
     if (f.near) return setF((x) => ({ ...x, near: null }))
@@ -239,7 +254,13 @@ export default function Agenda() {
     showToast(locateMessage(r.reason))
   }
   const filterCount = (f.price ? 1 : 0) + (f.arr.length || f.zone ? 1 : 0) + (f.near ? 1 : 0) + (f.family ? 1 : 0)
-  const active = filterCount > 0 || f.cats.length > 0 || !!f.when
+  const active = filterCount > 0 || f.cats.length > 0 || !!f.when || Object.keys(f.extra).length > 0
+  /** Ouvre l'Agenda sur ces paramètres (étiquette retirée, proposition choisie). */
+  const apply = (params: string) => {
+    const next = fromParams(params)
+    setText(next.q)
+    setF((x) => ({ ...next, near: x.near }))
+  }
   const clearAll = () => {
     setText('')
     setF(EMPTY)
@@ -293,19 +314,38 @@ export default function Agenda() {
         </View>
       ) : null}
 
-      {fromText ? (
+      {said ? (
         <View style={styles.understood}>
           <T v="small">On a compris :</T>
-          <Chip small label={fromText} active onPress={() => setF((x) => ({ ...x, raw: true }))} trailing={<X size={14} color={colors.bg} />} />
+          {chips.map((c) => (
+            <Chip key={c.key} small label={c.label} active onPress={() => apply(c.params)} trailing={<X size={14} color={colors.bg} />} />
+          ))}
         </View>
+      ) : null}
+      {understood?.corrected ? (
+        <View style={styles.understood}>
+          <T v="small">Résultats pour « {understood.corrected.to} ».</T>
+          <Chip small label={`Garder « ${understood.corrected.from} »`} onPress={() => setF((x) => ({ ...x, raw: true }))} />
+        </View>
+      ) : null}
+      {understood?.ignored?.map((i) => (
+        <T key={i.text} v="small" style={styles.said}>
+          Pas pris en compte : « {i.text} ». {i.hint}
+        </T>
+      ))}
+      {understood?.weekByDefault ? (
+        <T v="small" style={styles.said}>
+          Pas de jour indiqué : on montre les 7 prochains jours.
+        </T>
       ) : null}
 
       {first?.total != null ? (
         <View style={styles.countRow}>
           <T v="small" style={{ flex: 1 }}>
             <Text style={{ color: colors.text, fontFamily: fonts.semibold }}>
-              {first.total.toLocaleString('fr-FR')} sortie{first.total > 1 ? 's' : ''}
+              {countLabel(onlyOngoing ? ongoingTotal : first.total)}
             </Text>
+            {onlyOngoing ? ' en ce moment' : ''}
             {f.near ? ', les plus proches d’abord' : ''}
           </T>
           {active ? <Chip small label="Tout effacer" onPress={clearAll} /> : null}
@@ -324,28 +364,31 @@ export default function Agenda() {
       ) : null}
 
       {/* Sans aucune sortie, artistes et lieux restent la seule réponse : en tête aussi. */}
-      {namesFirst || !events.length ? names : null}
+      {namesFirst || (!events.length && !onlyOngoing) ? names : null}
 
       {ongoing.length ? (
         <View>
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showOngoing }} onPress={() => setShowOngoing((x) => !x)} style={styles.ongoingHead}>
-            <T v="smallStrong">En cours · {(first?.ongoingTotal ?? ongoing.length).toLocaleString('fr-FR')} à l’affiche</T>
-            <ChevronDown size={18} color={colors.muted} style={{ transform: [{ rotate: showOngoing ? '180deg' : '0deg' }] }} />
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showOngoing || onlyOngoing }} onPress={() => setShowOngoing((x) => !x)} style={styles.ongoingHead}>
+            <T v="smallStrong">{onlyOngoing ? `En ce moment · ${ongoingTotal}` : `En cours · ${ongoingTotal.toLocaleString('fr-FR')} à l’affiche`}</T>
+            {onlyOngoing ? null : <ChevronDown size={18} color={colors.muted} style={{ transform: [{ rotate: showOngoing ? '180deg' : '0deg' }] }} />}
           </Pressable>
-          {showOngoing
-            ? ongoing.map((e) => (
+          {showOngoing || onlyOngoing
+            ? (onlyOngoing ? ongoing.slice(0, 5) : ongoing).map((e) => (
                 <View key={e.id} style={{ paddingHorizontal: GUTTER }}>
                   <EventCard event={e} variant="row" origin="agenda-affiche" />
                 </View>
               ))
             : null}
-          {showOngoing && (first?.ongoingTotal ?? 0) > ongoing.length ? (
+          {(showOngoing || onlyOngoing) && ongoingTotal > (onlyOngoing ? Math.min(5, ongoing.length) : ongoing.length) ? (
             <Button
-              label={`Tout voir · ${first?.ongoingTotal} à l’affiche`}
+              label={`Tout voir · ${ongoingTotal} à l’affiche`}
               kind="secondary"
               compact
               style={{ alignSelf: 'flex-start', marginHorizontal: GUTTER, marginTop: 8 }}
-              onPress={() => setF((x) => ({ ...x, affiche: true }))}
+              onPress={() => {
+                setText(read.q)
+                setF({ ...read, affiche: true })
+              }}
             />
           ) : null}
         </View>
@@ -422,11 +465,29 @@ export default function Agenda() {
           ListEmptyComponent={
             list.isLoading || list.isPlaceholderData ? (
               <RowSkeleton count={6} />
-            ) : (
+            ) : onlyOngoing ? undefined : (
               <EmptyState
-                title="Rien pour ces critères"
-                text={f.when ? 'Essaie une autre date, ou retire un filtre.' : 'Retire un filtre ou cherche autre chose.'}
-                action={active || f.q ? <Button label="Tout effacer" kind="secondary" compact onPress={clearAll} /> : undefined}
+                title={first?.empty?.title ?? 'Rien pour ces critères'}
+                text={
+                  first?.empty?.alternatives.length
+                    ? 'Change un seul critère :'
+                    : first?.empty?.closest
+                      ? undefined
+                      : f.when ? 'Essaie une autre date, ou retire un filtre.' : 'Retire un filtre ou cherche autre chose.'
+                }
+                action={
+                  first?.empty?.alternatives.length ? (
+                    <View style={{ gap: 10 }}>
+                      {first.empty.alternatives.map((a) => (
+                        <Button key={a.params} label={`${a.label} · ${countLabel(a.n)}`} kind="secondary" compact onPress={() => apply(a.params)} />
+                      ))}
+                    </View>
+                  ) : first?.empty?.closest ? (
+                    <Button label={`Tu cherches ${first.empty.closest} ?`} kind="secondary" compact onPress={() => apply(new URLSearchParams({ q: first.empty!.closest! }).toString())} />
+                  ) : active || f.q ? (
+                    <Button label="Tout effacer" kind="secondary" compact onPress={clearAll} />
+                  ) : undefined
+                }
               />
             )
           }
@@ -631,7 +692,8 @@ const styles = StyleSheet.create({
   dayLetter: { fontFamily: fonts.semibold, fontSize: 11, textTransform: 'uppercase', color: colors.muted },
   dayNum: { fontFamily: fonts.bold, fontSize: 18, color: colors.text, marginTop: 1 },
   dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: colors.accent, marginTop: 3 },
-  understood: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: GUTTER, marginTop: 12 },
+  said: { paddingHorizontal: GUTTER, marginTop: 8 },
+  understood: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: GUTTER, marginTop: 12 },
   countRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: GUTTER, marginTop: 8, minHeight: HIT },
   block: { marginTop: 18 },
   ongoingHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: GUTTER, minHeight: 44 },

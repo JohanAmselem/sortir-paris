@@ -217,7 +217,7 @@ export default function Sortir() {
             ) : null}
 
             <View style={styles.section}>
-              <SectionHeader title="Notre choix" onMore={() => openAgenda(`when=${when}`)} moreLabel={when === 'tonight' ? 'Tout ce soir' : 'Tout voir'} />
+              <SectionHeader title={data.picksTitle ?? 'Notre choix'} onMore={() => openAgenda(`when=${when}`)} moreLabel={when === 'tonight' ? 'Tout ce soir' : 'Tout voir'} />
               {data.picks.length ? (
                 <Rail data={data.picks} gap={14} render={(e) => <EventCard event={e} variant="poster" origin="choix" />} />
               ) : (

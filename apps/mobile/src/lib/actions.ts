@@ -73,9 +73,10 @@ export function openDirections(input: { lat: number | null; lng: number | null; 
   Linking.openURL(url).catch(() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`))
 }
 
-export async function shareLink(title: string, url: string) {
+/** `text` : le titre, ou pour une sortie le titre, la date complète, le lieu et le prix. */
+export async function shareLink(text: string, url: string) {
   track('share')
-  await Share.share(Platform.OS === 'ios' ? { message: title, url } : { message: `${title}\n${url}` }).catch(() => {})
+  await Share.share(Platform.OS === 'ios' ? { message: text, url } : { message: `${text}\n${url}` }).catch(() => {})
 }
 
 /** Message prêt (il contient déjà l'adresse) : la feuille de partage du téléphone. */

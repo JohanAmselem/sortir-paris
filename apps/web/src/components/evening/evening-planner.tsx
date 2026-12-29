@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronRight, Loader2, LocateFixed, RefreshCw } from 'lucide-react'
 import { EventCard } from '@/components/events/event-card'
 import { ProposeButton } from '@/components/events/propose-button'
+import { compterCritere, compterIdees } from '@/components/layout/page-counter'
 import {
   BACK_TIMES,
   BUDGETS,
@@ -130,6 +131,7 @@ export function EveningPlanner() {
       const shown = pickThree(body.choices)
       write(() => window.localStorage, STATION_KEY, from.name)
       keep({ when, from: from.name, pool: body.choices, shown, seen: shown.map((c) => c.event.id), at: Date.now(), budget: asked.budget, back: asked.back, people, unlock: body.unlock })
+      compterIdees(shown.length)
       track('three_choices', { budget: asked.budget, back: asked.back, when, found: shown.length })
       requestAnimationFrame(() => {
         const title = document.getElementById('resultat')
@@ -274,7 +276,10 @@ export function EveningPlanner() {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => search(u.when, u)}
+                      onClick={() => {
+                        compterCritere(u.when !== found.when ? 'date' : u.budget !== found.budget ? 'prix' : 'heure', `idees:${found.at}`)
+                        void search(u.when, u)
+                      }}
                       className="flex min-h-13 w-full items-center justify-between gap-3 py-3 text-left"
                     >
                       <span className="t-body font-semibold text-ink">{u.label}</span>

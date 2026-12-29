@@ -4,7 +4,7 @@
  */
 import { sql } from 'drizzle-orm'
 import { db, withStatementTimeout } from '@sortir/db'
-import { BILLET, COMPTE } from '@/lib/mesure'
+import { BILLET, COMPTE, GESTE } from '@/lib/mesure'
 
 export interface Mesure { jour: string; mesure: string; detail?: string; valeur: number }
 export interface LigneCompteur { jour: string; genre: string; cle: string; nombre: number }
@@ -28,6 +28,15 @@ const DETAILS: Record<string, string> = { page: 'pages', provenance: 'provenance
 export const SITE_DEPUIS = '2026-12-29'
 /** Le premier jour entier où les clics sur « Réserver » sont comptés. */
 export const BILLETS_DEPUIS = '2026-12-30'
+/** Les gestes comptés (MSR-001), sous les noms donnés au tableau de bord. Un clic n'est ni un achat ni une présence. */
+const GESTES: Record<string, string> = {
+  recherche_vide: 'recherches_sans_resultat',
+  critere_change: 'criteres_changes',
+  trois_idees: 'trois_idees_demandees',
+  sortie_gardee: 'sorties_mises_de_cote',
+  partage_prepare: 'partages_prepares',
+}
+const DECISIONS = 'decisions_pour_100_visiteurs'
 const ROBOTS = 'Robots écartés (hors total)'
 const CONNEXION = '/login'
 
@@ -41,7 +50,7 @@ export function jours(de: string, a: string): string[] {
  * Un jour où le compteur tournait sans rien recevoir vaut 0 ; un jour d'avant sa mise en route est absent.
  * `debut` : le premier jour jamais compté, `null` si rien ne l'a encore été.
  */
-export function mesuresDesCompteurs(lignes: LigneCompteur[], debuts: { site: string | null; appli: string | null }, depuis: string, aujourdhui: string): Mesure[] {
+export function mesuresDesCompteurs(lignes: LigneCompteur[], debuts: { site: string | null; appli: string | null; gestes?: string | null }, depuis: string, aujourdhui: string): Mesure[] {
   const somme = new Map<string, number>()
   const mesures: Mesure[] = []
   for (const l of lignes) {
@@ -54,6 +63,16 @@ export function mesuresDesCompteurs(lignes: LigneCompteur[], debuts: { site: str
       if (l.jour < BILLETS_DEPUIS) continue
       mesures.push({ jour: l.jour, mesure: 'billetteries', detail: l.cle.slice(BILLET.length), valeur: l.nombre })
       somme.set(`${l.jour}|billetterie_clics`, (somme.get(`${l.jour}|billetterie_clics`) ?? 0) + l.nombre)
+      continue
+    }
+    if (l.genre === 'provenance' && l.cle.startsWith(GESTE)) {
+      // Le premier jour, les gestes n'ont été comptés qu'une partie de la journée.
+      if (!debuts.gestes || l.jour <= debuts.gestes) continue
+      const [geste, detail] = l.cle.slice(GESTE.length).split(':')
+      if (!GESTES[geste]) continue
+      mesures.push({ jour: l.jour, mesure: `${GESTES[geste]}_detail`, detail: geste === 'trois_idees' ? `${detail} idée${Number(detail) > 1 ? 's' : ''}` : detail, valeur: l.nombre })
+      for (const nom of [GESTES[geste], ...((geste === 'sortie_gardee' || geste === 'partage_prepare') && detail !== 'appli' ? ['decisions'] : [])])
+        somme.set(`${l.jour}|${nom}`, (somme.get(`${l.jour}|${nom}`) ?? 0) + l.nombre)
       continue
     }
     const detail = l.genre === 'appareil' && l.cle === 'robot' ? ROBOTS : l.cle
@@ -70,6 +89,17 @@ export function mesuresDesCompteurs(lignes: LigneCompteur[], debuts: { site: str
   ajouter(debuts.site, ['visiteurs', 'pages_vues', 'connexions_ouvertes'])
   ajouter(debuts.site && (debuts.site > BILLETS_DEPUIS ? debuts.site : BILLETS_DEPUIS), ['billetterie_clics'])
   ajouter(debuts.appli, ['appli_utilisateurs', 'appli_ouvertures'])
+  if (debuts.gestes) {
+    const premier = new Date(Date.parse(debuts.gestes) + 86_400_000).toISOString().slice(0, 10)
+    ajouter(premier, Object.values(GESTES))
+    // Sur le site seulement : gardées, partages préparés et billetteries ouvertes, pour 100 visiteurs du même jour.
+    for (const jour of jours(premier > depuis ? premier : depuis, aujourdhui)) {
+      const visiteurs = somme.get(`${jour}|visiteurs`)
+      if (!visiteurs) continue
+      const decisions = (somme.get(`${jour}|decisions`) ?? 0) + (somme.get(`${jour}|billetterie_clics`) ?? 0)
+      mesures.push({ jour, mesure: DECISIONS, valeur: Math.round((decisions / visiteurs) * 100) })
+    }
+  }
   return mesures
 }
 
@@ -102,8 +132,9 @@ export async function lireTotaux(depuis: string, maintenant = new Date()): Promi
       select to_char(now() at time zone 'Europe/Paris', 'YYYY-MM-DD') as aujourdhui,
         (select to_char(min(jour), 'YYYY-MM-DD') from mesure_compteurs where genre = 'page' and jour >= ${SITE_DEPUIS}::date) as site,
         (select to_char(min(jour), 'YYYY-MM-DD') from mesure_compteurs where genre = 'appli_ouvertures') as appli,
+        (select to_char(min(jour), 'YYYY-MM-DD') from mesure_compteurs where genre = 'provenance' and cle like ${GESTE + '%'}) as gestes,
         (select to_char(min(created_at) at time zone 'Europe/Paris', 'YYYY-MM-DD') from users) as comptes`)) as unknown as Array<{
-      aujourdhui: string; site: string | null; appli: string | null; comptes: string | null
+      aujourdhui: string; site: string | null; appli: string | null; gestes: string | null; comptes: string | null
     }>
     // 40 pages par jour et la page de connexion, le reste regroupé : le total des pages vues reste exact.
     const compteurs = (await tx.execute(sql`
@@ -144,9 +175,9 @@ export async function lireTotaux(depuis: string, maintenant = new Date()): Promi
         (select to_char(max(finished_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') from ingestion_logs where status in ('success', 'partial')) as derniere_collecte,
         coalesce((select enabled from app_flags where key = 'mesure_visites'), false) as compteur_allume`)) as unknown as Array<Omit<Etat, 'alerte' | 'retour_7j'> & { anciens: number; revenus: number }>
     const e = { ...compte, retour_7j: retour(revenus, anciens) }
-    const { aujourdhui, site, appli, comptes } = repere
+    const { aujourdhui, site, appli, gestes, comptes } = repere
     const mesures = [
-      ...mesuresDesCompteurs(compteurs, { site, appli }, depuis, aujourdhui),
+      ...mesuresDesCompteurs(compteurs, { site, appli, gestes }, depuis, aujourdhui),
       ...(comptes ? mesuresDActivite(activite, comptes, depuis, aujourdhui) : []),
     ]
     const hier = new Date(Date.parse(aujourdhui) - 86_400_000).toISOString().slice(0, 10)

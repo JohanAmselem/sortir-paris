@@ -32,6 +32,7 @@ import { useSession } from './auth'
 import { deviceKey, firstTime, saveLocalTastes, toggleLocalSave, useLocalState } from './local-store'
 import { pushRegistered } from './push'
 import { track } from './analytics'
+import { compterGeste } from './ouverture'
 import type {
   ArtistDate,
   ArtistSuggestion,
@@ -301,7 +302,8 @@ export function useToggleSave() {
       }
       return { prev, key }
     },
-    onSuccess: (_data, { saved }) => {
+    onSuccess: (_data, { event, saved }) => {
+      if (saved) compterGeste('sortie_gardee', event.id)
       if (saved && firstTime('keepExplained')) showToast('Gardée : retrouve-la dans « Mes sorties », même sans réseau.', 5000)
     },
     onError: (err, { saved }, ctx) => {

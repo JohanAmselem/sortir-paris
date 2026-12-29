@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from 'react'
 import { Check, Loader2, Send, X } from 'lucide-react'
+import { compterPartage } from '@/components/layout/page-counter'
 import { track } from '@/lib/analytics'
 import type { InviteResponse, PollResponse } from '@/lib/api-v2/contract'
 import { deviceKey } from '@/lib/device-key'
@@ -62,6 +63,7 @@ export function ProposeButton({ items, disabled, className, tone = 'line' }: { i
   }
 
   const go = async (how: 'send' | 'copy') => {
+    compterPartage('amis')
     setBusy(how)
     setNote(null)
     try {

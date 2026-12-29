@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { Bookmark } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { track } from '@/lib/analytics'
+import { compterGardee } from '@/components/layout/page-counter'
 import { useSavedIds } from './saved-ids'
 
 interface SaveButtonProps {
@@ -33,7 +34,10 @@ export function SaveButton({ eventId, initialSaved, className, appearance = 'ove
       const ok = known.keepHere(eventId, !previous)
       setLocal(ok ? !previous : previous)
       setError(!ok)
-      if (ok && !previous) track('save', { from: appearance, account: false })
+      if (ok && !previous) {
+        track('save', { from: appearance, account: false })
+        compterGardee(eventId)
+      }
     }
     if (known.member === false) return here()
     setLocal(!previous)
@@ -53,7 +57,10 @@ export function SaveButton({ eventId, initialSaved, className, appearance = 'ove
         const data = (await res.json()) as { saved: boolean }
         setLocal(data.saved)
         known.set(eventId, data.saved)
-        if (data.saved) track('save', { from: appearance })
+        if (data.saved) {
+          track('save', { from: appearance })
+          compterGardee(eventId)
+        }
       } catch {
         setLocal(previous)
         setError(true)

@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { ArrowRight, ChevronRight } from 'lucide-react'
+import { ChoiceLink } from './choice-link'
 import { EventCard } from './event-card'
+import type { CritereChange } from '@/lib/api-v2/contract'
 import type { CardEvent } from '@/lib/events/types'
 import { cn } from '@/lib/utils'
 
@@ -82,7 +84,7 @@ export function EmptyState({
   title: string
   children?: React.ReactNode
   /** Une liste de choix avec leur nombre (« Humour ce soir, payant aussi · 12 sorties »). */
-  choices?: Array<{ href: string; label: string; note: string }>
+  choices?: Array<{ href: string; label: string; note: string; change?: CritereChange }>
   actions?: Array<{ href: string; label: string }>
   className?: string
 }) {
@@ -94,13 +96,13 @@ export function EmptyState({
         <ul className="mx-auto mt-4 max-w-md divide-y divide-border text-left">
           {choices.map((c) => (
             <li key={c.href}>
-              <Link href={c.href} rel="nofollow" prefetch={false} className="t-body flex min-h-14 items-center justify-between gap-4 py-2 font-semibold text-ink hover:text-accent">
+              <ChoiceLink href={c.href} change={c.change} className="t-body flex min-h-14 items-center justify-between gap-4 py-2 font-semibold text-ink hover:text-accent">
                 <span className="min-w-0">{c.label}</span>
                 <span className="t-small flex shrink-0 items-center gap-1 font-semibold text-accent">
                   {c.note}
                   <ChevronRight className="h-4 w-4" aria-hidden />
                 </span>
-              </Link>
+              </ChoiceLink>
             </li>
           ))}
         </ul>

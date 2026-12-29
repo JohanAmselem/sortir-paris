@@ -1,12 +1,12 @@
 import type { NextRequest } from 'next/server'
 import { sql } from 'drizzle-orm'
 import { db } from '@sortir/db'
-import { ROBOT_UA, appareil, empreinte, pageMesuree, provenance, robotDeguise, sortieReservee } from '@/lib/mesure'
-import { compterReservation, lireSignal, vide } from '@/lib/mesure-server'
+import { ROBOT_UA, appareil, empreinte, gesteMesure, pageMesuree, provenance, robotDeguise, sortieReservee } from '@/lib/mesure'
+import { compterGeste, compterReservation, lireSignal, vide } from '@/lib/mesure-server'
 
 export const dynamic = 'force-dynamic'
 
-/** POST /api/mesure — une page vue du site (components/layout/page-counter.tsx), ou un clic sur « Réserver » (outbound-link.tsx). */
+/** POST /api/mesure — une page vue du site (components/layout/page-counter.tsx), un clic sur « Réserver » ou un geste de la liste (lib/mesure.ts). */
 export async function POST(request: NextRequest) {
   const ua = request.headers.get('user-agent') ?? ''
   const hote = request.headers.get('host') ?? ''
@@ -22,6 +22,15 @@ export async function POST(request: NextRequest) {
       if (!robot) await compterReservation(sortie)
     } catch (err) {
       console.error('[api/mesure] réservation', err instanceof Error ? err.message : 'erreur inconnue')
+    }
+    return vide()
+  }
+  if (corps.geste !== undefined) {
+    const cle = gesteMesure(corps.geste, corps.detail)
+    try {
+      if (cle && !robot) await compterGeste(cle)
+    } catch (err) {
+      console.error('[api/mesure] geste', err instanceof Error ? err.message : 'erreur inconnue')
     }
     return vide()
   }

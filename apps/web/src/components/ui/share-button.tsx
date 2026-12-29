@@ -3,6 +3,7 @@
 import { Share2, Check } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
+import { compterPartage } from '@/components/layout/page-counter'
 
 interface ShareButtonProps {
   title: string
@@ -17,6 +18,7 @@ export function ShareButton({ title, text, url, className }: ShareButtonProps) {
   const done = text ? 'Texte et lien copiés' : 'Lien copié'
 
   const handleShare = async () => {
+    compterPartage('lien')
     const shareUrl = url || window.location.href
     const message = text ? `${text}\n${shareUrl}` : shareUrl
 

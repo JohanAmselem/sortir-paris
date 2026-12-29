@@ -100,10 +100,10 @@ export async function getAgenda(params: Params, opts: AgendaOptions = {}): Promi
   const state = agendaState(params, u)
   const [closest, ...counts] = await Promise.all([
     u.text && !asIs ? safe(closestArtist(u.text), null, 'closest artist') : null,
-    ...relaxations(u, state, typed).map(async ({ label, params: next }) => {
+    ...relaxations(u, state, typed).map(async ({ label, params: next, change }) => {
       // Le nombre annoncé est celui de la page ouverte : mêmes filtres, cinéma à part compris.
       const page = await safeQueryEvents({ ...listQuery(agendaQuery(withoutCinema(next))), limit: 1 })
-      return { label, params: next.toString(), n: 'error' in page && page.error ? 0 : (page.total ?? 0) }
+      return { label, params: next.toString(), change, n: 'error' in page && page.error ? 0 : (page.total ?? 0) }
     }),
   ])
   return { ...body, empty: { title: emptyTitle(u, state, typed), alternatives: counts.filter((c) => c.n > 0), closest } }

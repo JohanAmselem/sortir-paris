@@ -77,6 +77,36 @@ describe('totaux par jour', () => {
     expect(valeur(m, '2026-12-31', 'billetterie_clics')).toBe(0)
     expect(m.some((x) => x.mesure === 'provenances')).toBe(false)
   })
+  it('compte les gestes à partir du premier jour entier, et les décisions pour 100 visiteurs du site', () => {
+    const l = (jour: string, genre: string, cle: string, nombre: number) => ({ jour, genre, cle, nombre })
+    const m = mesuresDesCompteurs(
+      [
+        l('2026-12-30', 'provenance', 'geste:sortie_gardee:site', 50),
+        l('2026-12-31', 'visiteurs', '', 40),
+        l('2026-12-31', 'provenance', 'geste:recherche_vide:agenda', 5),
+        l('2026-12-31', 'provenance', 'geste:critere_change:prix', 1),
+        l('2026-12-31', 'provenance', 'geste:trois_idees:0', 2),
+        l('2026-12-31', 'provenance', 'geste:trois_idees:3', 4),
+        l('2026-12-31', 'provenance', 'geste:sortie_gardee:site', 3),
+        l('2026-12-31', 'provenance', 'geste:sortie_gardee:appli', 9),
+        l('2026-12-31', 'provenance', 'geste:partage_prepare:amis', 1),
+        l('2026-12-31', 'provenance', 'billet:offi.fr', 4),
+        l('2026-12-31', 'provenance', 'google', 7),
+      ],
+      { site: '2026-12-29', appli: null, gestes: '2026-12-30' }, '2026-12-28', '2027-01-01'
+    )
+    expect(m.some((x) => x.jour === '2026-12-30' && /cote|decisions/.test(x.mesure))).toBe(false)
+    expect(valeur(m, '2026-12-31', 'recherches_sans_resultat')).toBe(5)
+    expect(valeur(m, '2026-12-31', 'criteres_changes_detail', 'prix')).toBe(1)
+    expect(valeur(m, '2026-12-31', 'trois_idees_demandees')).toBe(6)
+    expect(valeur(m, '2026-12-31', 'trois_idees_demandees_detail', '0 idée')).toBe(2)
+    expect(valeur(m, '2026-12-31', 'sorties_mises_de_cote')).toBe(12)
+    // 3 gardées, 1 partage et 4 billetteries pour 40 visiteurs ; l'appli ne se mêle pas aux visiteurs du site.
+    expect(valeur(m, '2026-12-31', 'decisions_pour_100_visiteurs')).toBe(20)
+    expect(m.filter((x) => x.mesure === 'provenances').map((x) => x.detail)).toEqual(['google'])
+    expect(valeur(m, '2027-01-01', 'partages_prepares')).toBe(0)
+    expect(valeur(m, '2027-01-01', 'decisions_pour_100_visiteurs')).toBeUndefined()
+  })
   it('dit le retour des membres en clair, et se tait sans membre assez ancien', () => {
     expect(retour(4, 90)).toBe('4 sur 90 (4 %)')
     expect(retour(0, 0)).toBeUndefined()

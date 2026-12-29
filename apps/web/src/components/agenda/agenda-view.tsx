@@ -5,6 +5,7 @@ import { AgendaFilters } from './agenda-filters'
 import { HScroll } from './hscroll'
 import { DayList } from '@/components/events/day-list'
 import { EmptyState, EventList } from '@/components/events/blocks'
+import { EmptySearchCounter } from '@/components/layout/page-counter'
 import { FollowButton } from '@/components/follow/follow-button'
 import { SaveSearchButton } from '@/components/follow/save-search-button'
 import { SiteSearch } from '@/components/search/site-search'
@@ -294,11 +295,12 @@ export async function AgendaView({
         </details>
       )}
 
+      {agenda.empty && <EmptySearchCounter key={state.toString()} />}
       {onlyOngoing ? null : agenda.events.length === 0 ? (
         <EmptyState
           className="mt-6"
           title={agenda.empty?.title ?? 'Rien pour ces critères'}
-          choices={agenda.empty?.alternatives.map((a) => ({ href: agendaHref(new URLSearchParams(a.params)), label: a.label, note: countLabel(a.n) }))}
+          choices={agenda.empty?.alternatives.map((a) => ({ href: agendaHref(new URLSearchParams(a.params)), label: a.label, note: countLabel(a.n), change: a.change }))}
           actions={
             agenda.empty?.alternatives.length ? undefined : emptyActions ?? [
               ...(chips.length ? [{ href: '/agenda', label: 'Tout l’agenda' }] : []),

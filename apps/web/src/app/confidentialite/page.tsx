@@ -30,6 +30,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
 }
 
 const DATA = [
+  { what: 'Erreur signalée sur une fiche', detail: 'La sortie, ce qui est faux (complet, date, lieu ou prix) et l’empreinte d’un numéro tiré au hasard dans ton navigateur, pour qu’un même appareil ne compte qu’une fois. Ni nom ni texte. Effacés au bout de 30 jours.' },
   { what: 'Compte', detail: 'Ton adresse e-mail, et ton nom et ta photo de profil si tu te connectes avec Google.' },
   {
     what: 'Préférences et suivis',
@@ -60,7 +61,7 @@ const DATA = [
   { what: 'Journaux techniques', detail: 'Adresse IP, pages demandées, erreurs : nécessaires au fonctionnement et à la sécurité du site.' },
   {
     what: 'Mesure d’audience',
-    detail: 'Sur le site et dans l’appli, des compteurs par jour tenus par nos soins, sans cookie ni stockage sur ton appareil : pages vues, site d’où l’on vient, type d’appareil, version de l’appli, page d’où part une inscription (sans lien avec le compte créé), nombre de clics vers chaque billetterie (sans lien avec le visiteur). Pour ne compter un visiteur qu’une fois par jour, ton adresse IP et le type de ton navigateur deviennent une empreinte mêlée à une clé tirée au hasard ; clé et empreinte sont supprimées dès le lendemain et ne servent à rien d’autre. Le signal « Global Privacy Control » de ton navigateur arrête ce comptage sur le site.',
+    detail: 'Sur le site et dans l’appli, des compteurs par jour tenus par nos soins, sans cookie ni stockage sur ton appareil : pages vues, site d’où l’on vient, type d’appareil, version de l’appli, page d’où part une inscription (sans lien avec le compte créé), nombre de clics vers chaque billetterie, de recherches sans résultat, de critères changés, d’idées trouvées par « Trois choix », de sorties gardées et de messages de partage préparés (sans lien avec le visiteur : ni le texte cherché, ni la station, ni la sortie gardée, ni le lien partagé). Pour ne compter un visiteur qu’une fois par jour, ton adresse IP et le type de ton navigateur deviennent une empreinte mêlée à une clé tirée au hasard ; clé et empreinte sont supprimées dès le lendemain et ne servent à rien d’autre. Le signal « Global Privacy Control » de ton navigateur arrête ce comptage sur le site.',
   },
 ]
 

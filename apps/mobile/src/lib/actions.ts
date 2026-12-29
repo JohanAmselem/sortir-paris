@@ -9,6 +9,7 @@ import { colors } from '@/theme'
 import type { CalendarResponse } from '@/shared'
 import { api, ApiError, errorMessage } from './api'
 import { track } from './analytics'
+import { compterGeste } from './ouverture'
 import { showToast } from './toast'
 
 export async function openBooking(url: string, source?: string) {
@@ -76,12 +77,14 @@ export function openDirections(input: { lat: number | null; lng: number | null; 
 /** `text` : le titre, ou pour une sortie le titre, la date complète, le lieu et le prix. */
 export async function shareLink(text: string, url: string) {
   track('share')
+  compterGeste('partage_prepare', url)
   await Share.share(Platform.OS === 'ios' ? { message: text, url } : { message: `${text}\n${url}` }).catch(() => {})
 }
 
 /** Message prêt (il contient déjà l'adresse) : la feuille de partage du téléphone. */
 export async function shareInvite(message: string) {
   track('invite_share')
+  compterGeste('partage_prepare', message)
   await Share.share({ message }).catch(() => {})
 }
 

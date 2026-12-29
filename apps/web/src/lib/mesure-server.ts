@@ -30,6 +30,13 @@ export async function compterReservation(sortie: string): Promise<void> {
     from app_flags where key = 'mesure_visites' and enabled`)
 }
 
+/** Un geste de plus ce jour (MSR-001) ; `cle` sort de `gesteMesure`, jamais du navigateur. */
+export async function compterGeste(cle: string): Promise<void> {
+  await db.execute(sql`
+    select mesure_ajouter((now() at time zone 'Europe/Paris')::date, 'provenance', ${cle})
+    from app_flags where key = 'mesure_visites' and enabled`)
+}
+
 /** Le corps d'un signal de mesure, ou `null` : hors production, trop fréquent, trop long ou illisible. */
 export async function lireSignal(request: NextRequest): Promise<{ ip: string; corps: Record<string, unknown> } | null> {
   // Les aperçus et les postes de travail partagent la base de production : eux ne comptent pas.

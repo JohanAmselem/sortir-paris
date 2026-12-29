@@ -85,11 +85,16 @@ export interface AgendaUnderstood {
 }
 
 /** Sans résultat : ce que donnerait la même recherche avec un critère de moins. */
+/** Le type de critère qu'une proposition change. */
+export type CritereChange = 'prix' | 'date' | 'genre' | 'lieu' | 'heure' | 'texte'
+
 export interface AgendaAlternative {
   label: string
   /** Paramètres de l'Agenda. */
   params: string
   n: number
+  /** Le critère levé ; sert seulement à compter les propositions suivies (MSR-001). */
+  change?: CritereChange
 }
 
 export interface AgendaArtist {

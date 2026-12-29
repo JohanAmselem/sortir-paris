@@ -3,6 +3,7 @@
  * Rien de ce qu'un visiteur saisit n'arrive en base : pages connues, provenances et appareils de listes fermées.
  */
 import { createHash } from 'crypto'
+import type { CritereChange } from './api-v2/contract'
 
 export const ROBOT_UA =
   /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|whatsapp|telegram|discord|preview|headless|lighthouse|pingdom|uptime|monitor|curl|wget|python-requests|httpclient|go-http|axios|node-fetch/i
@@ -39,6 +40,23 @@ export const COMPTE = 'compte:'
 
 /** Les clics sur « Réserver » aussi, par billetterie : « billet:billetreduc.com ». */
 export const BILLET = 'billet:'
+
+/** Les gestes qui mènent à une décision aussi (MSR-001) : « geste:partage_prepare:amis ». Une liste fermée, aucun texte. */
+export const GESTE = 'geste:'
+export type Geste = 'recherche_vide' | 'critere_change' | 'trois_idees' | 'sortie_gardee' | 'partage_prepare'
+const GESTES: Record<Geste, readonly string[]> = {
+  recherche_vide: ['agenda'],
+  critere_change: ['prix', 'date', 'genre', 'lieu', 'heure', 'texte'] satisfies CritereChange[],
+  trois_idees: ['0', '1', '2', '3'],
+  sortie_gardee: ['site', 'appli'],
+  partage_prepare: ['lien', 'amis', 'appli'],
+}
+
+/** « geste:critere_change:prix », ou `null` si le geste ou son détail ne sont pas dans la liste. */
+export function gesteMesure(geste: unknown, detail: unknown): string | null {
+  if (typeof geste !== 'string' || typeof detail !== 'string' || !Object.hasOwn(GESTES, geste)) return null
+  return GESTES[geste as Geste].includes(detail) ? `${GESTE}${geste}:${detail}` : null
+}
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 /** La sortie réservée ; le nom de la billetterie est ensuite lu en base, jamais reçu du navigateur. */

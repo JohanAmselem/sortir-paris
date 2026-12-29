@@ -5,7 +5,7 @@
 import { CATEGORY_BY_SLUG, INTENT_BY_SLUG, TOPIC_RULES } from './events/taxonomy'
 import { GENRE_BY_SLUG } from './tastes'
 import { displayedText } from './agenda-view'
-import type { AgendaUnderstood } from './api-v2/contract'
+import type { AgendaUnderstood, CritereChange } from './api-v2/contract'
 
 /** Nom à employer dans une phrase : « pas de concert gratuit », « expos gratuites ». */
 interface Noun {
@@ -71,6 +71,7 @@ const KEYS: Record<Criterion, string[]> = {
   hour: ['hour'],
   text: ['q', 'raw'],
 }
+const COUNTED: Record<Criterion, CritereChange> = { price: 'prix', when: 'date', kind: 'genre', place: 'lieu', hour: 'heure', text: 'texte' }
 const ORDER: Criterion[] = ['price', 'when', 'kind', 'place', 'hour', 'text']
 
 function present(u: AgendaUnderstood, state: URLSearchParams): Criterion[] {
@@ -93,7 +94,7 @@ export function emptyTitle(u: AgendaUnderstood, state: URLSearchParams, raw?: st
 const de = (word: string) => (/^[aeiouyéèêh]/i.test(word) ? `d’${word}` : `de ${word}`)
 
 /** Au plus trois propositions, un seul critère changé à chaque fois. Rien avec un seul critère. */
-export function relaxations(u: AgendaUnderstood, state: URLSearchParams, raw?: string | null): Array<{ label: string; params: URLSearchParams }> {
+export function relaxations(u: AgendaUnderstood, state: URLSearchParams, raw?: string | null): Array<{ label: string; params: URLSearchParams; change: CritereChange }> {
   const list = present(u, state)
   if (list.length < 2) return []
   const noun = nounOf(u)
@@ -125,6 +126,6 @@ export function relaxations(u: AgendaUnderstood, state: URLSearchParams, raw?: s
   return list.slice(0, 3).map((c) => {
     const params = new URLSearchParams(state)
     for (const k of KEYS[c]) params.delete(k)
-    return { label: `${words(c)}, ${END[c]}`, params }
+    return { label: `${words(c)}, ${END[c]}`, params, change: COUNTED[c] }
   })
 }

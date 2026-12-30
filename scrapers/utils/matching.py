@@ -176,13 +176,26 @@ def addresses_conflict(a: Optional[str], b: Optional[str]) -> Optional[str]:
 _STANDALONE = {
     "theatre villette", "comedie champs elysees", "rex club", "theatre poche montparnasse",
     "moulin rouge", "comedie francaise studio theatre", "studio theatre comedie francaise",
+    "fontaine saint michel",
 }
+
+
+_ORDINAL = re.compile(r"\b(\d{1,2})(?:e|er|eme)\b")
+
+
+def place_ordinals(name: Optional[str]) -> Set[str]:
+    """'Mairie du 10e arrondissement' → {'10'} ; 'Studio Bleu 9ème' → {'9'} ; sans numéro → vide."""
+    return set(_ORDINAL.findall(_fold(name)))
 
 
 def distinct_places(a: dict, b: dict) -> bool:
     """Deux lieux au nom proche mais que leur nom ou leur adresse sépare : « Le Paris
-    Montparnasse, 43 avenue du Maine » n'est pas la « Gaîté Montparnasse, 26 rue de la Gaîté ».
+    Montparnasse, 43 avenue du Maine » n'est pas la « Gaîté Montparnasse, 26 rue de la Gaîté »,
+    et la « Mairie du 10e » n'est pas la « Mairie du 17e ».
     Le même nom complet reste le même lieu, même avec une deuxième entrée d'adresse."""
+    oa, ob = place_ordinals(a.get("name")), place_ordinals(b.get("name"))
+    if oa and ob and not oa & ob:
+        return True
     fa, fb = _fold(a.get("name")), _fold(b.get("name"))
     na, nb = normalize_venue_name(a.get("name")), normalize_venue_name(b.get("name"))
     if fa == fb or (na == nb and len(na.split()) > 1):

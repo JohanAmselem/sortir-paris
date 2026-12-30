@@ -11,6 +11,8 @@ import { SaveSearchButton } from '@/components/follow/save-search-button'
 import { SiteSearch } from '@/components/search/site-search'
 import { getAgenda, agendaQuery } from '@/lib/agenda'
 import { getDayCounts } from '@/lib/events/calendar'
+import { JunoTop } from '@/components/juno/juno-ad'
+import { adOfDay, nextAd } from '@/lib/juno'
 import { junoOn } from '@/lib/juno-server'
 import { bucketNow } from '@/lib/events/query'
 import { isLongRun, resolveWindow } from '@/lib/paris-time'
@@ -72,7 +74,7 @@ interface AgendaViewProps {
   showSearch?: boolean
   groupBy?: 'day' | 'slot'
   emptyActions?: Array<{ href: string; label: string }>
-  /** Ce soir et Agenda : une pub pour Juno dans la liste, jamais dans une recherche (PUB-001). */
+  /** Ce soir et Agenda : une pub pour Juno en haut et une dans la liste, jamais dans une recherche (PUB-001, PUB-002). */
   juno?: boolean
   children?: React.ReactNode
 }
@@ -100,6 +102,7 @@ export async function AgendaView({
   const cinemaApart = asked !== params
   const rawQ = params.get('q')?.trim() ?? ''
   const [agenda, withAd] = await Promise.all([loadAgenda(asked.toString()), juno && !rawQ ? junoOn() : false])
+  const ad = withAd ? adOfDay(now) : null
   const u = agenda.understood
   const state = agendaState(params, u)
   const month = monthOf(u.when)
@@ -153,6 +156,7 @@ export async function AgendaView({
 
   return (
     <div className="px-4">
+      {ad && <JunoTop ad={ad} className="-mx-4" />}
       <header className="pt-4 md:pt-10">
         <h1 className="t-display text-ink">{title}</h1>
         {intro && <div className="t-body mt-2 hidden max-w-2xl text-text-secondary sm:block">{intro}</div>}
@@ -336,7 +340,7 @@ export async function AgendaView({
           groupBy={groupBy}
           dayCounts={Object.fromEntries(dayCounts.map((d) => [d.key, d.n]))}
           categories={u.categories}
-          juno={withAd}
+          juno={ad && nextAd(ad)}
         />
       )}
 

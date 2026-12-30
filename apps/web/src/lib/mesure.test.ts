@@ -99,6 +99,7 @@ describe('appareil, appli, empreinte', () => {
     expect(gesteMesure('lettre_terminee', 'toi@exemple.test')).toBeNull()
     expect(gesteMesure('pub_juno_clic', 'mariage_accueil')).toBe('geste:pub_juno_clic:mariage_accueil')
     expect(gesteMesure('pub_juno_masquee', 'studio_liste')).toBe('geste:pub_juno_masquee:studio_liste')
+    expect(gesteMesure('pub_juno_clic', 'fete_haut')).toBe('geste:pub_juno_clic:fete_haut')
     expect(gesteMesure('pub_juno_clic', '/evenements/une-sortie')).toBeNull()
     expect(gesteMesure('sortie_gardee', undefined)).toBeNull()
     expect(gesteMesure('constructor', 'name')).toBeNull()

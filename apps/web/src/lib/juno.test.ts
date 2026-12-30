@@ -2,7 +2,7 @@ import { existsSync } from 'fs'
 import { resolve } from 'path'
 import { describe, expect, it } from 'vitest'
 import { CATEGORIES } from './events/taxonomy'
-import { JUNO, JUNO_ADS, adAnchor, adFor, adOfDay, adsHidden } from './juno'
+import { JUNO, JUNO_ADS, adAnchor, adFor, adOfDay, adsHidden, nextAd } from './juno'
 
 const at = (iso: string) => new Date(iso)
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `s${i + 1}`)
@@ -14,6 +14,12 @@ describe('pubs pour Juno (PUB-001)', () => {
     expect(days.slice(3)).toEqual(days.slice(0, 3))
     // 23 h 30 en temps universel, c'est déjà le lendemain à Paris.
     expect(adOfDay(at('2026-12-28T23:30:00Z'))).toBe(days[1])
+  })
+
+  it('plus bas dans la page, en montre une autre : celle du lendemain (PUB-002)', () => {
+    const day = at('2026-12-30T12:00:00Z')
+    expect(nextAd(adOfDay(day))).toBe(adOfDay(at('2026-12-31T12:00:00Z')))
+    for (const ad of JUNO_ADS) expect(nextAd(ad)).not.toBe(ad)
   })
 
   it('va avec la sortie sur une fiche', () => {

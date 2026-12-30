@@ -7,7 +7,7 @@ import { JunoBand } from '@/components/juno/juno-ad'
 import { ONGOING_KEY, countLabel, groupByDay, groupBySlot } from '@/lib/agenda-view'
 import type { AgendaResponse } from '@/lib/api-v2/contract'
 import type { CardEvent, EventPage } from '@/lib/events/types'
-import { adAnchor } from '@/lib/juno'
+import { adAnchor, type JunoAd } from '@/lib/juno'
 import { cn } from '@/lib/utils'
 
 export interface DayListProps {
@@ -28,8 +28,8 @@ export interface DayListProps {
   categories?: string[]
   /** Page d'un lieu : ne pas répéter son nom à chaque ligne. */
   hideVenue?: boolean
-  /** Une pub pour Juno après la 12e sortie, si la liste est assez longue (PUB-001). */
-  juno?: boolean
+  /** La pub pour Juno à placer après la 12e sortie, si la liste est assez longue (PUB-001). */
+  juno?: JunoAd | null
   className?: string
 }
 
@@ -53,7 +53,7 @@ export function DayList({
   dayCounts,
   categories = [],
   hideVenue = false,
-  juno = false,
+  juno = null,
   className,
 }: DayListProps) {
   const [items, setItems] = useState<CardEvent[]>(initial)
@@ -127,7 +127,7 @@ export function DayList({
                   <li>
                     <EventCard event={e} variant="row" now={now} timeOnly={g.key !== ONGOING_KEY} hideVenue={hideVenue} />
                   </li>
-                  {e.id === adAfter && <JunoBand />}
+                  {juno && e.id === adAfter && <JunoBand ad={juno} />}
                 </Fragment>
               ))}
             </ul>

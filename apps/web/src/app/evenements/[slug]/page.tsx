@@ -9,7 +9,7 @@ import { ShareButton } from '@/components/ui/share-button'
 import { ViewTracker } from '@/components/events/view-tracker'
 import { DayChoice } from '@/components/events/day-choice'
 import { ProposeEvent } from '@/components/events/propose-button'
-import { JunoPoster } from '@/components/juno/juno-ad'
+import { JunoPoster, JunoTop } from '@/components/juno/juno-ad'
 import { LetterBlock } from '@/components/letter/letter-signup'
 import { FollowButton } from '@/components/follow/follow-button'
 import { followableFromTitle } from '@/lib/follows'
@@ -35,6 +35,7 @@ import { eventShareText } from '@/lib/share-text'
 import { safeJsonLd } from '@/lib/json-ld'
 import { searchSummary } from '@/lib/search-summary'
 import { absoluteUrl } from '@/lib/site'
+import { adFor } from '@/lib/juno'
 import { junoOn } from '@/lib/juno-server'
 
 export const revalidate = 600
@@ -259,6 +260,8 @@ export default async function EventPage({ params }: Props) {
     '@type': 'BreadcrumbList',
     itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c.name, item: absoluteUrl(c.href) })),
   }
+  // En haut comme en bas, la pub va avec la sortie.
+  const ad = adFor(event.category?.slug, now)
   const hasGeo = event.venue?.lat != null && event.venue?.lng != null
   const text = event.description || event.shortDesc
 
@@ -268,6 +271,7 @@ export default async function EventPage({ params }: Props) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbLd) }} />
       <ViewTracker eventId={event.id} />
 
+      {juno && <JunoTop key={event.id} ad={ad} />}
       <article className="pb-32 md:pb-16">
         <div className="md:grid md:grid-cols-[1.05fr_1fr] md:gap-10 md:px-4 md:pt-8">
           <div className="relative aspect-[13/10] max-h-[78vh] w-full overflow-hidden bg-surface md:aspect-[4/5] md:rounded-2xl">
@@ -519,7 +523,7 @@ export default async function EventPage({ params }: Props) {
         )}
 
         <LetterBlock source="fiche" className="mx-4 mt-10" />
-        {juno && <JunoPoster key={event.id} place="fiche" category={event.category?.slug} />}
+        {juno && <JunoPoster key={event.id} place="fiche" ad={ad} />}
       </article>
 
       {live && <BookingBar eventId={event.id} ideas={soldOut ? ideas : null} href={action?.href ?? null} label={action?.label ?? ''} detail={action?.detail ?? null} source={event.source} />}

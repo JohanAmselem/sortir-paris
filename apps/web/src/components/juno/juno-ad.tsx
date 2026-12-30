@@ -4,10 +4,9 @@ import Image from 'next/image'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowRight, X } from 'lucide-react'
 import { compterPub } from '@/components/layout/page-counter'
-import { JUNO, adFor, adOfDay, adsHidden, type JunoAd, type JunoPlace } from '@/lib/juno'
+import { HIDDEN_KEY as KEY, HIDDEN_MS, JUNO, adsHidden, type JunoAd, type JunoPlace } from '@/lib/juno'
 import { cn } from '@/lib/utils'
 
-const KEY = 'paname:pubs-masquees'
 const HIDDEN = 'pc:pubs-masquees'
 /** Navigateur qui refuse le stockage : masquées jusqu'à la fermeture de la page. */
 let hiddenAt: string | null = null
@@ -41,11 +40,11 @@ function hideAds() {
   window.dispatchEvent(new Event(HIDDEN))
 }
 
-/** Le cadrage de chaque photo : affiche au téléphone et à l'ordinateur, puis bande. */
-const CROP: Record<JunoAd, { poster: string; band: string }> = {
-  mariage: { poster: 'object-[50%_40%] lg:object-[50%_55%]', band: 'object-[42%_50%] lg:object-[50%_50%]' },
-  fete: { poster: 'object-[50%_27%] lg:object-[50%_30%]', band: 'object-[50%_30%] lg:object-[50%_40%]' },
-  studio: { poster: 'object-[50%_40%] lg:object-[50%_30%]', band: 'object-[18%_30%] lg:object-[50%_12%]' },
+/** Le cadrage de chaque photo : affiche au téléphone et à l'ordinateur, bande, puis vignette du haut. */
+const CROP: Record<JunoAd, { poster: string; band: string; top: string }> = {
+  mariage: { poster: 'object-[50%_40%] lg:object-[50%_55%]', band: 'object-[42%_50%] lg:object-[50%_50%]', top: 'object-[46%_42%]' },
+  fete: { poster: 'object-[50%_27%] lg:object-[50%_30%]', band: 'object-[50%_30%] lg:object-[50%_40%]', top: 'object-[50%_30%]' },
+  studio: { poster: 'object-[50%_40%] lg:object-[50%_30%]', band: 'object-[18%_30%] lg:object-[50%_12%]', top: 'object-[22%_25%]' },
 }
 
 /** Le logo de Juno, tracé d'origine. */
@@ -60,13 +59,11 @@ function Logo({ className }: { className?: string }) {
   )
 }
 
-/** Rien dans la page servie : la pub du jour se choisit dans le navigateur, et ne clignote pas chez qui les a masquées. */
-function useJunoAd(choose: () => JunoAd, place: JunoPlace) {
-  const visible = useSyncExternalStore(subscribe, shown, () => false)
-  const [ad] = useState(choose)
+/** `served` : la pub est déjà dans la page servie. Sinon elle arrive dans le navigateur, et ne clignote pas chez qui les a masquées. */
+function useJunoAd(ad: JunoAd, place: JunoPlace, served = false) {
+  const visible = useSyncExternalStore(subscribe, shown, () => served)
   const [closed, setClosed] = useState(false)
   return {
-    ad,
     visible,
     /** Vrai là où la croix vient d'être touchée : on le dit à la place de la pub. */
     closed,
@@ -101,9 +98,62 @@ function Close({ onClick }: { onClick: () => void }) {
 
 const BUTTON = 't-small inline-flex min-h-11 items-center gap-2 rounded-full bg-ink px-4.5 font-bold text-paper transition-colors hover:bg-ink-soft'
 
+/** Lu avant le premier affichage : chez qui a masqué les pubs, la bande du haut ne prend jamais de place. */
+const HIDE_EARLY = `try{var h=Number(localStorage.getItem('${KEY}'));if(h>0&&Math.abs(Date.now()-h)<${HIDDEN_MS})document.currentScript.parentElement.hidden=true}catch(e){}`
+
+/**
+ * La bande fine sous le menu : accueil, Ce soir, Agenda et fiches (PUB-002). Elle part avec la page.
+ * Servie avec la page : sa place est prise dès l'ouverture, et rien ne saute.
+ */
+export function JunoTop({ ad, className }: { ad: JunoAd; className?: string }) {
+  const { visible, closed, open, close } = useJunoAd(ad, 'haut', true)
+  if (!visible) return closed ? <Closed /> : null
+  const juno = JUNO[ad]
+  return (
+    <section
+      aria-label="Publicité"
+      data-juno={ad}
+      data-juno-haut
+      suppressHydrationWarning
+      // Le fond va jusqu'aux bords de l'écran sans élargir la page. Photo et croix gardent leur taille quand on agrandit le texte : la place va aux mots.
+      className={cn('relative flex min-h-14 items-center gap-[12px] py-1.5 pl-4 pr-1 [border-image:linear-gradient(var(--color-surface)_calc(100%-1px),var(--color-border)_0)_fill_0/0/0_100vmax] lg:gap-[16px]', className)}
+    >
+      {/* Seulement dans la page servie : ensuite, React sait déjà si les pubs sont masquées. */}
+      <script type={typeof window === 'undefined' ? 'text/javascript' : 'text/plain'} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: HIDE_EARLY }} />
+      <Image src={`/juno/${ad}.webp`} alt="" width={72} height={40} loading="eager" className={cn('h-[40px] w-[40px] shrink-0 rounded-[10px] object-cover lg:w-[72px]', CROP[ad].top)} />
+      <div className="min-w-0 flex-1 lg:flex lg:flex-wrap lg:items-center lg:gap-x-4">
+        <p className="text-[0.9375rem] font-bold leading-5 text-white lg:text-base">{juno.head}</p>
+        <p className="flex flex-wrap items-center gap-x-1.25 text-[0.8125rem] leading-[1.4] text-text-secondary lg:order-first lg:text-sm">
+          Publicité ·
+          <span className="inline-flex items-center gap-1 font-bold text-white">
+            <Logo className="h-3.5" />
+            {juno.signature}
+          </span>
+        </p>
+        <p className="hidden text-[0.9375rem] text-text-secondary lg:block">{juno.short}</p>
+        {/* Au téléphone, toute la bande ouvre Juno ; à l'ordinateur, le lien seul. */}
+        <a
+          href={juno.href}
+          target="_blank"
+          rel="sponsored noopener"
+          onClick={open}
+          className="text-[0.9375rem] font-bold text-white decoration-white/40 underline-offset-4 max-lg:absolute max-lg:inset-0 max-lg:-outline-offset-2 lg:inline-flex lg:min-h-11 lg:items-center lg:gap-1.5 lg:underline lg:hover:decoration-white"
+        >
+          <span className="max-lg:sr-only">{juno.action}</span>
+          <ArrowRight className="h-4 w-4 shrink-0 max-lg:hidden" strokeWidth={2.2} aria-hidden />
+        </a>
+      </div>
+      <ArrowRight className="h-[16px] w-[16px] shrink-0 text-white max-[359px]:hidden lg:hidden" strokeWidth={2.2} aria-hidden />
+      <button type="button" onClick={close} aria-label="Masquer les publicités" className="relative grid h-[44px] w-[44px] shrink-0 place-items-center rounded-full text-text-secondary transition-colors hover:text-ink">
+        <X className="h-4 w-4" strokeWidth={2.2} aria-hidden />
+      </button>
+    </section>
+  )
+}
+
 /** L'affiche, tout en bas de l'accueil et des fiches. */
-export function JunoPoster({ place, category }: { place: 'accueil' | 'fiche'; category?: string | null }) {
-  const { ad, visible, closed, open, close } = useJunoAd(() => adFor(category, new Date()), place)
+export function JunoPoster({ ad, place }: { ad: JunoAd; place: 'accueil' | 'fiche' }) {
+  const { visible, closed, open, close } = useJunoAd(ad, place)
   if (!visible) return closed ? <Closed /> : null
   const juno = JUNO[ad]
   return (
@@ -132,8 +182,8 @@ export function JunoPoster({ place, category }: { place: 'accueil' | 'fiche'; ca
 }
 
 /** La bande, dans Ce soir et Agenda : une ligne de la liste, qui ne ressemble pas à une sortie. */
-export function JunoBand() {
-  const { ad, visible, closed, open, close } = useJunoAd(() => adOfDay(new Date()), 'liste')
+export function JunoBand({ ad }: { ad: JunoAd }) {
+  const { visible, closed, open, close } = useJunoAd(ad, 'liste')
   if (!visible) return closed ? <li className="sr-only"><Closed /></li> : null
   const juno = JUNO[ad]
   return (

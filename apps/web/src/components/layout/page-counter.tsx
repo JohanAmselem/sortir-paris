@@ -53,9 +53,9 @@ export function compterLettre(geste: 'lettre_commencee' | 'lettre_terminee') {
   if (uneFois(geste)) envoyer({ geste, detail: 'site' })
 }
 
-/** Une pub pour Juno ouverte ou masquée, une fois par page vue : laquelle et à quel endroit, jamais la page. */
+/** Une pub pour Juno ouverte ou masquée, une fois par page vue et par endroit : laquelle et où, jamais la page. */
 export function compterPub(geste: 'pub_juno_clic' | 'pub_juno_masquee', pub: JunoAd, ou: JunoPlace) {
-  if (uneFois(geste)) envoyer({ geste, detail: `${pub}_${ou}` })
+  if (uneFois(`${geste}:${ou}`)) envoyer({ geste, detail: `${pub}_${ou}` })
 }
 
 /** Un critère changé d'un geste, une fois par liste de propositions. Le type seul : « prix », pas le montant. */

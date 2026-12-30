@@ -3,8 +3,9 @@ Venue resolution: find the canonical venue for a scraped event, or create one.
 
 Matching order (AUDIT D10):
   1. same normalized name (unidecode, lowercase, articles/punctuation/"paris" stripped),
-     or same distinctive words (utils.matching.venue_key: "38 RIV - Jazz Club & Bar" ~ "38Riv")
-     with no conflicting postcode
+     or same former name (venues.normalized_name), the closest one when several venues
+     share it (_closest); or same distinctive words (utils.matching.venue_key:
+     "38 RIV - Jazz Club & Bar" ~ "38Riv") with no conflicting postcode
   2. same normalized address in the same postcode AND a compatible name
      (several distinct halls share one address, e.g. 211 av. Jean-Jaurès)
   3. < 100 m from the event's coordinates AND trigram name similarity ≥ 0.4
@@ -20,6 +21,7 @@ from typing import Dict, Optional, Tuple
 from utils.event import stable_id
 from utils.matching import (
     VENUE_GENERIC_KEYS,
+    _fold,
     distinct_places,
     haversine_m,
     normalize_address,
@@ -32,6 +34,7 @@ from utils.normalize import arrondissement_from_zip, generate_slug, in_idf, norm
 NAME_SIM_NEAR = 0.4
 NAME_SIM_SAME_ADDRESS = 0.3
 NEAR_METERS = 100
+FAR_CELLS = 15  # position inconnue : ni mieux ni pire qu'à 1,5 km
 
 
 def _guarded(cur, sql: str, params: dict, fetch: bool = False):
@@ -83,7 +86,8 @@ class VenueResolver:
     def __init__(self, cur=None) -> None:
         self._cache: Dict[str, Tuple[str, bool]] = {}
         self._rows: Dict[str, dict] = {}
-        self._by_nn: Dict[str, str] = {}
+        self._by_nn: Dict[str, list] = {}  # its own name
+        self._by_label: Dict[str, list] = {}  # venues.normalized_name when it is not its own name
         self._by_key: Dict[str, list] = {}
         self._by_zip: Dict[str, list] = {}
         self._grid: Dict[Tuple[int, int], list] = {}
@@ -98,7 +102,7 @@ class VenueResolver:
             SELECT id, canonical_venue_id, lat, lng, name, normalized_name, address, zip_code,
                    website, arrondissement
             FROM venues
-            ORDER BY canonical_venue_id NULLS FIRST, (lat IS NULL), created_at
+            ORDER BY canonical_venue_id NULLS FIRST, (lat IS NULL), created_at, id
             """
         )
         rows = cur.fetchall() or []
@@ -108,7 +112,7 @@ class VenueResolver:
                 continue
             vid, cvid, lat, lng, name, nn, address, zip_code, website, arr = row
             self._add({"id": vid, "canonical_venue_id": cvid, "lat": lat, "lng": lng, "name": name,
-                       "normalized_name": nn or normalize_venue_name(name or ""), "address": address,
+                       "normalized_name": nn or normalize_venue_name(name), "address": address,
                        "zip_code": zip_code, "website": website, "arrondissement": arr,
                        **({"address_before": before[str(vid)]} if str(vid) in before else {})})
 
@@ -118,8 +122,11 @@ class VenueResolver:
 
     def _add(self, v: dict) -> None:
         self._rows[v["id"]] = v
-        if v["normalized_name"]:
-            self._by_nn.setdefault(v["normalized_name"], v["id"])  # first = preferred (ORDER BY)
+        own = normalize_venue_name(v.get("name"))
+        if own:
+            self._by_nn.setdefault(own, []).append(v["id"])  # first = preferred (ORDER BY)
+        if v["normalized_name"] and v["normalized_name"] != own:
+            self._by_label.setdefault(v["normalized_name"], []).append(v["id"])
         key = venue_key(v.get("name"))
         if len(key) >= 4 and key not in VENUE_GENERIC_KEYS:
             self._by_key.setdefault(key, []).append(v["id"])
@@ -132,12 +139,10 @@ class VenueResolver:
         """The savepoint that created these venues was rolled back."""
         for vid in self._unsaved:
             v = self._rows.pop(vid, None)
-            if v and self._by_nn.get(v["normalized_name"]) == vid:
-                del self._by_nn[v["normalized_name"]]
             if v:
-                ids = self._by_key.get(venue_key(v.get("name")))
-                if ids and vid in ids:
-                    ids.remove(vid)
+                for ids in (self._by_nn.get(normalize_venue_name(v.get("name"))), self._by_key.get(venue_key(v.get("name")))):
+                    if ids and vid in ids:
+                        ids.remove(vid)
         self._unsaved = []
         self._cache.clear()
 
@@ -175,6 +180,37 @@ class VenueResolver:
         return result
 
     # ── matching (in memory) ──
+    def _closest(self, ids: list, here: dict, nn: str, zip_code, lat, lng) -> Optional[str]:
+        """Parmi des lieux de même nom : le même code postal, puis le vrai nom avant un ancien nom
+        (la Grande Halle porte encore « zenith villette »), le nom complet, l'adresse, le plus près."""
+        full, addr = _fold(here["name"]), normalize_address(here["address"])
+
+        def fit(vid) -> tuple:
+            v = self._rows[vid]
+            vz = normalize_zip(v.get("zip_code"))
+            known = lat is not None and lng is not None and v.get("lat") is not None
+            return (
+                0 if zip_code and vz and zip_code != vz else 1,
+                bool(zip_code and vz == zip_code),
+                normalize_venue_name(v.get("name")) == nn,
+                _fold(v.get("name")) == full,
+                bool(addr and normalize_address(v.get("address")) == addr),
+                -round(haversine_m(lat, lng, v["lat"], v["lng"]) / NEAR_METERS) if known else -FAR_CELLS,
+            )
+
+        return max(ids, key=fit) if ids else None  # à égalité, le premier : l'ordre de lecture est fixe
+
+    @staticmethod
+    def _name_sim(nn: str, v: dict, contained: bool = True) -> tuple:
+        """(ressemblance au vrai nom si elle suffit, meilleure ressemblance) : l'ancien nom ne sert qu'à défaut."""
+        def sim(name: str) -> float:
+            inside = contained and bool(nn and name) and (nn in name or name in nn)
+            return max(trigram_similarity(nn, name), 1.0 if nn == name else 0.9 if inside else 0.0)
+
+        own, label = sim(normalize_venue_name(v.get("name"))), sim(v.get("normalized_name") or "")
+        least = NAME_SIM_SAME_ADDRESS if contained else NAME_SIM_NEAR
+        return (own if own >= least else 0.0, max(own, label))
+
     def _match(self, event, nn, lat, lng) -> Optional[str]:
         here = {"name": event.get("venue_name"), "address": event.get("venue_address")}
 
@@ -182,12 +218,13 @@ class VenueResolver:
             v = self._rows.get(cand)
             return bool(v) and _elsewhere(here, v)
 
-        vid = self._by_nn.get(nn)
-        if vid and not other_place(vid):
+        zip_code = normalize_zip(event.get("venue_zip"))
+        same_name = self._by_nn.get(nn, []) + self._by_label.get(nn, [])
+        vid = self._closest([i for i in same_name if not other_place(i)], here, nn, zip_code, lat, lng)
+        if vid:
             return vid
 
         # same distinctive words ("38 RIV - Jazz Club & Bar" ~ "38Riv"), postcode not contradicting
-        zip_code = normalize_zip(event.get("venue_zip"))
         for cand in self._by_key.get(venue_key(event.get("venue_name")), []):
             v = self._rows.get(cand)
             if v and _elsewhere(here, v):
@@ -202,15 +239,18 @@ class VenueResolver:
         if addr and zip_code:
             na = normalize_address(addr)
             if na:
+                best = None
                 for cand in self._by_zip.get(zip_code, []):
                     v = self._rows.get(cand)
                     if not v or normalize_address(v["address"]) != na:
                         continue
                     if _elsewhere(here, v):
                         continue
-                    vn = v["normalized_name"]
-                    if nn in vn or vn in nn or trigram_similarity(nn, vn) >= NAME_SIM_SAME_ADDRESS:
-                        return cand
+                    sim = self._name_sim(nn, v)
+                    if sim[1] >= NAME_SIM_SAME_ADDRESS and (best is None or sim > best[0]):
+                        best = (sim, cand)
+                if best:
+                    return best[1]
 
         if lat is not None and lng is not None:
             cx, cy = self._cell(lat, lng)
@@ -221,8 +261,8 @@ class VenueResolver:
                         v = self._rows.get(cand)
                         if not v or haversine_m(lat, lng, v["lat"], v["lng"]) > NEAR_METERS or _elsewhere(here, v):
                             continue
-                        sim = trigram_similarity(nn, v["normalized_name"])
-                        if sim >= NAME_SIM_NEAR and (best is None or sim > best[0]):
+                        sim = self._name_sim(nn, v, contained=False)
+                        if sim[1] >= NAME_SIM_NEAR and (best is None or sim > best[0]):
                             best = (sim, cand)
             if best:
                 return best[1]
@@ -262,7 +302,7 @@ class VenueResolver:
                 lat = CASE WHEN lat IS NULL AND %(lat)s::float8 IS NOT NULL THEN %(lat)s ELSE lat END
             WHERE id = %(id)s
             """, {
-                "nn": nn,
+                "nn": normalize_venue_name(v["name"]) if v else nn,  # le nom du lieu, jamais celui de la sortie
                 "address": event.get("venue_address"),
                 "zip": zip_code,
                 "arr": arrondissement_from_zip(zip_code),

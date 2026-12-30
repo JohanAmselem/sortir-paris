@@ -18,7 +18,11 @@ jobs:
       - name: Check key URLs
         run: |
           fail=0
-          for path in "/" "/ce-soir" "/api/events?limit=1" "/api/events?q=concert&limit=1" "/api/map?when=today"; do
+          # /ce-soir : Vercel demande une vérification du navigateur (429), un robot ne la voit jamais. /paris/11e
+          # est construite de la même façon. `jamais_lue` : une liste tirée au sort, donc lue dans la base ; les autres
+          # sont servies de mémoire et restent bonnes quand la base est coupée.
+          jamais_lue="/api/events?offset=$((RANDOM % 2000))&limit=$((RANDOM % 48 + 1))"
+          for path in "/" "/paris/11e" "$jamais_lue" "/api/events?q=concert&limit=1" "/api/map?when=today"; do
             # Two tries: one slow answer is tolerated, two in a row is an incident.
             for attempt in 1 2; do
               out=$(curl -s -o /dev/null -w "%{http_code} %{time_total}" --max-time 15 "https://www.panameclub.fr${path}") || out="000 15"

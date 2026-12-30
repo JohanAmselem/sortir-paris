@@ -13,6 +13,7 @@ Usage:
 Exit code 1 when:
   - a key source (paris_opendata, openagenda) returns 0 events,
   - a source drops > 60 % vs its last successful run (when that run had ≥ 20 events),
+    (a site known to refuse us, SourceSpec.blocked, is only listed)
   - a source crashes before producing anything,
   - an enabled source had no successful run for 3 days (--post; known blocked sites are only listed),
   - more than 25 % of the live catalogue has not been seen again for 14 days (--post, nothing is hidden),
@@ -80,14 +81,27 @@ def dry_run_report(name: str, events: list) -> None:
               f"| {ev.get('price_status')} {ev.get('price_min')}-{ev.get('price_max')}")
 
 
+def is_known_refusal(spec, found: int, last_ok, now=None) -> bool:
+    """Zero events from a site known to refuse us (SourceSpec.blocked): expected, not a failure.
+
+    Only once it has been silent for SILENT_DAYS days: if the site answers again and then stops,
+    the usual alerts come back by themselves."""
+    if not spec.blocked or found:
+        return False
+    now = now or datetime.now(timezone.utc)
+    return last_ok is None or (now - last_ok).total_seconds() > SILENT_DAYS * 86400
+
+
 def run_sources(specs, dry_run: bool = False) -> list:
     """Run sources sequentially. Returns list of health problems (strings)."""
-    problems = []
+    problems, known, last_ok = [], [], {}
     conn = None
     if not dry_run:
         from pipelines.ingest import get_db_connection
 
         conn = get_db_connection()
+        if any(s.blocked for s in specs):
+            last_ok = latest_successes(conn)
 
     for spec in specs:
         missing = [v for v in spec.env if not os.getenv(v)]
@@ -146,6 +160,9 @@ def run_sources(specs, dry_run: bool = False) -> list:
                 status = log_finish(conn, log_id, name, stats, crashed, errors + stats.get("error_list", []))
             print(f"  [{name}] log status: {status}")
             found = stats.get("found", 0)
+            if not crashed and is_known_refusal(spec, found, last_ok.get(name)):
+                known.append(f"{name}: 0 events — {spec.blocked}")
+                continue
             if spec.key and found == 0:
                 problems.append(f"{name}: key source returned 0 events")
             if previous and previous >= DROP_MIN_PREVIOUS and found < (1 - DROP_THRESHOLD) * previous:
@@ -155,6 +172,7 @@ def run_sources(specs, dry_run: bool = False) -> list:
             if crashed and found == 0:
                 problems.append(f"{name}: crashed ({errors[-1] if errors else '?'})")
 
+    note_known_blocked(known)
     if conn is not None:
         conn.close()
     return problems

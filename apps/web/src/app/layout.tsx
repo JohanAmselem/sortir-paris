@@ -6,6 +6,7 @@ import { SpeedInsights } from '@vercel/speed-insights/next'
 import { Header } from '@/components/layout/header'
 import { BottomNav } from '@/components/layout/bottom-nav'
 import { Footer } from '@/components/layout/footer'
+import { PageContent } from '@/components/layout/page-content'
 import { PageCounter } from '@/components/layout/page-counter'
 import { AlertActivatedBanner } from '@/components/follow/alert-activated-banner'
 import { SavedIdsProvider } from '@/components/events/saved-ids'
@@ -65,7 +66,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <SavedIdsProvider>
           <Header />
           <main id="contenu" className="mx-auto max-w-7xl">
-            {children}
+            <PageContent>{children}</PageContent>
           </main>
           <Footer />
           <BottomNav />

@@ -641,13 +641,35 @@ export function withTimeout<T>(promise: Promise<T>, ms = 8000, label = 'query'):
   ])
 }
 
-// Keyed by the query only: entries are refreshed in the background every 5 min and
-// the previous result keeps being served while (or if) the refresh fails.
-// 15 min: the catalogue changes twice a day (scrapes); each refresh is a database query.
-const cachedQuery = unstable_cache(runQuery, ['events-query-v13'], { revalidate: 900, tags: ['events'] })
+type KeptList = { at: number; page: EventPage }
+
+const LIST_TIMEOUT_MS = STATEMENT_TIMEOUT_MS + 1500
+const running = new Map<string, { since: number; read: Promise<KeptList> }>()
+
+/**
+ * Une seule lecture de la base à la fois pour une même liste : celle du cache et celle du visiteur se
+ * partagent. Une lecture restée sans réponse (fonction mise en veille) n'est plus attendue ensuite.
+ */
+function readList(q: EventQuery): Promise<KeptList> {
+  const key = JSON.stringify(q)
+  const current = running.get(key)
+  if (current && Date.now() - current.since < LIST_TIMEOUT_MS) return current.read
+  const read = runQuery(q)
+    .then((page) => ({ at: Date.now(), page }))
+    .finally(() => running.get(key)?.read === read && running.delete(key))
+  running.set(key, { since: Date.now(), read })
+  return read
+}
+
+// Keyed by the query only. After 15 min the kept list is still served, whatever its age, and refreshed
+// for the next visitor (the catalogue changes twice a day; each refresh is a database query).
+const cachedQuery = unstable_cache(readList, ['events-query-v14'], { revalidate: 900, tags: ['events'] })
+
+/** Au-delà, on relit avant de montrer : le premier visiteur du matin voyait « Ce soir » de la veille (TEC-002). */
+const LIST_TOO_OLD_MS = 3600_000
 
 /** Cached, time-bucketed event query. Geolocated queries are rounded to ~100 m for cache hits. */
-export function queryEvents(query: EventQuery): Promise<EventPage> {
+export async function queryEvents(query: EventQuery): Promise<EventPage> {
   const q: EventQuery = { ...query }
   if (q.near) {
     q.near = {
@@ -657,13 +679,14 @@ export function queryEvents(query: EventQuery): Promise<EventPage> {
     }
   }
   if (q.q) q.q = q.q.trim().slice(0, 120)
-  return withTimeout(cachedQuery(q), STATEMENT_TIMEOUT_MS + 1500, 'queryEvents')
+  const kept = await withTimeout(cachedQuery(q), LIST_TIMEOUT_MS, 'queryEvents')
+  if (Date.now() - kept.at < LIST_TOO_OLD_MS) return kept.page
+  // Base muette : l'ancienne liste vaut mieux que rien.
+  return withTimeout(readList(q), LIST_TIMEOUT_MS, 'queryEvents').then((fresh) => fresh.page, () => kept.page)
 }
 
 /**
- * Lecture directe, sans cache. Le cache rend d'abord l'ancienne réponse puis la
- * renouvelle : bon pour une page très vue, faux pour la lettre, dont les listes
- * n'ont pas été lues depuis une semaine.
+ * Lecture directe, sans cache : la lettre part une fois, avec des listes du moment.
  */
 export const queryEventsNow = (query: EventQuery): Promise<EventPage> => withTimeout(runQuery(query), STATEMENT_TIMEOUT_MS + 1500, 'queryEventsNow')
 
